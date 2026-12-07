@@ -16,7 +16,10 @@ use App\Models\TrainingRecord;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\PromotionEligibilityService;
+use Illuminate\Support\Facades\Cache;
 use Tests\Feature\Tenant\TenantTestCase;
+
+use function sprintf;
 
 class PromotionEligibilityServiceTest extends TenantTestCase
 {
@@ -155,6 +158,13 @@ class PromotionEligibilityServiceTest extends TenantTestCase
         );
         $this->assertSame([$eligibleInUnit->getKey()], PromotionEligibilityService::eligible($unit->getKey())->keys()->all());
         $this->assertSame([$notEligible->getKey()], PromotionEligibilityService::notYetEligible($unit->getKey())->keys()->all());
+    }
+
+    public function test_eligible_count_is_an_integer_when_the_cache_returns_a_numeric_string(): void
+    {
+        Cache::put(sprintf('promotions:eligible-count:%s', tenant()->getTenantKey()), '3', now()->addMinutes(10));
+
+        $this->assertSame(3, PromotionEligibilityService::eligibleCount());
     }
 
     /**

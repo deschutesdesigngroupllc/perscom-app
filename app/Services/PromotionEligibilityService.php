@@ -152,7 +152,7 @@ class PromotionEligibilityService
      */
     public static function eligibleCount(): int
     {
-        return Cache::remember(
+        return (int) Cache::remember(
             sprintf('promotions:eligible-count:%s', tenant()?->getTenantKey() ?? 'central'),
             now()->addMinutes(10),
             fn (): int => static::evaluateAll()
