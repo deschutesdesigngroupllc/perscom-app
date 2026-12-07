@@ -21,6 +21,9 @@ use Illuminate\Support\HtmlString;
 use Livewire\Component;
 use Livewire\Features\SupportEvents\Event;
 
+use function is_array;
+use function is_string;
+
 /**
  * @property Schema $form ;
  */
@@ -61,11 +64,13 @@ class Create extends Component implements HasForms
                             ->getStateUsing(fn (): HtmlString => new HtmlString($formModel->instructions)),
                         TextEntry::make('success')
                             ->hiddenLabel()
-                            ->visible(fn ($state): bool => filled($state))
-                            ->getStateUsing(fn ($state): HtmlString => new HtmlString(<<<HTML
-<div class="text-green-600 font-bold">{$state}</div>
-HTML
-                            )),
+                            // `$state` calls getState(), which re-enters getStateUsing() until memory runs out.
+                            ->visible(fn (mixed $rawState): bool => is_string($rawState) && filled($rawState))
+                            ->getStateUsing(function (mixed $rawState): HtmlString {
+                                $message = e(is_string($rawState) ? $rawState : '');
+
+                                return new HtmlString('<div class="text-green-600 font-bold">'.$message.'</div>');
+                            }),
                     ], Submit::buildCustomFieldInputs($formModel->fields), [
                         Actions::make([
                             Action::make('back')
@@ -85,7 +90,8 @@ HTML
 
         /** @var FormModel $form */
         $form = $this->record;
-        $form->submissions()->create(data_get($data, 'data'));
+        $fields = data_get($data, 'data');
+        $form->submissions()->create(is_array($fields) ? $fields : []);
 
         $this->form->fill([
             'success' => $form->success_message ?? null,
