@@ -48,12 +48,12 @@ section the token cannot view instead of failing the whole read.
 `controller`, a `description` shown to clients, and the `scope` a token needs to read it. The
 tools build from it:
 
-| Tool               | Registry calls            | API request              |
-|--------------------|---------------------------|--------------------------|
-| `list_resources`   | `all()`, `capabilities()` | none                     |
-| `search_resource`  | `keys()`, `find()`        | `POST {endpoint}/search` |
-| `get_resource`     | `keys()`, `find()`        | `GET {endpoint}/{id}`    |
-| `get_current_user` | none                      | `GET me`                 |
+| Tool               | Registry calls                      | API request              |
+|--------------------|-------------------------------------|--------------------------|
+| `list_resources`   | `all()`, `keys()`, `capabilities()` | none                     |
+| `search_resource`  | `keys()`, `find()`                  | `POST {endpoint}/search` |
+| `get_resource`     | `keys()`, `find()`                  | `GET {endpoint}/{id}`    |
+| `get_current_user` | none                                | `GET me`                 |
 
 `capabilities()` instantiates the Orion controller with `newInstanceWithoutConstructor()` and
 reads `filterableBy()`, `sortableBy()`, `searchableBy()`, and `includes()`, so what

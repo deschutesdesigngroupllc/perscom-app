@@ -32,6 +32,9 @@ cannot hold a session. Both are authenticated by one secret, `users.calendar_fee
 | `app.rss-feeds.announcements` | `AnnouncementsFeedController` | Latest 25 announcements, RSS    |
 | `app.rss-feeds.news`          | `NewsFeedController`          | Latest 25 newsfeed items, RSS   |
 
+`app.events.calendar` is the exception to the token rules above: it sits under `auth:web` at
+`events/{event}/calendar.ics`, takes no token, and checks `view` on the event itself.
+
 ### Calendar Feeds
 
 `feedEvents()` loads one-time events that ended within `FEED_HISTORY_DAYS` (90) days or later, and
@@ -126,8 +129,9 @@ Every outcome, including a denied authorization, an expired or foreign state, an
 provider, ends in a Filament notification and a redirect to the provider's tab on
 `ConnectedServices`; a non-owner is sent to the dashboard. Throw `IntegrationConnectionException`
 from the closure for a message the admin should see. A new OAuth provider needs an `installUrl()`
-on its service, an entry in the `whereIn('provider', ...)` lists in both route files, a connect
-route named `app.integrations.{provider}.connect`, and a connect controller using the trait. The
+on its service, an arm in `InstallController`'s `match`, an entry in the `whereIn('provider', ...)`
+lists in both route files, a connect route named `app.integrations.{provider}.connect`, and a
+connect controller using the trait. The
 tests are `DiscordConnectControllerTest` and `SlackConnectControllerTest` under
 `tests/Feature/Tenant/Http/Controllers/App/Integrations/`.
 
