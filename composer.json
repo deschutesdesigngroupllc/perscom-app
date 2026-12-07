@@ -42,6 +42,7 @@
     "laravel/tinker": "^3.2.0",
     "league/flysystem-aws-s3-v3": "^3.35.3",
     "league/html-to-markdown": "^5.2.3",
+    "league/openapi-psr7-validator": "^0.24.0",
     "lwwcas/laravel-countries": "dev-master",
     "owenvoke/blade-fontawesome": "^3.3.1",
     "phiki/phiki": "^2.2.1",
