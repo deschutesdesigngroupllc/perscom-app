@@ -55,10 +55,10 @@ class SetupTenantAccountTest extends TenantTestCase
             $this->assertTrue(Announcement::query()->where('global', true)->exists());
 
             foreach ($slugs as $slug) {
-                $this->assertTrue(
-                    Page::query()->where('slug', $slug)->exists(),
-                    "Expected the [{$slug}] widget page to be created.",
-                );
+                $page = Page::query()->where('slug', $slug)->first();
+
+                $this->assertNotNull($page, "Expected the [{$slug}] widget page to be created.");
+                $this->assertNotEmpty(svg($page->icon)->toHtml(), "Expected the [{$slug}] page icon to render.");
             }
         } finally {
             // SetupTenantAccount writes inside $tenant->run(), which purges the
