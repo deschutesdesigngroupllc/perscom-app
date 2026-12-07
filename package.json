@@ -58,8 +58,17 @@
     "react-dom": "^19.2.0"
   },
   "overrides": {
-    "dompurify": "^3.4.3",
-    "postcss-selector-parser": "^7.1.6"
+    "dompurify": "^3.5.0",
+    "postcss-selector-parser": "^7.1.6",
+    "socket.io-client": {
+      ".": "^4.8.1",
+      "ws": "^8.23.0"
+    },
+    "socket.io-parser": "^4.2.7",
+    "@shufo/prettier-plugin-blade": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.8"
+    }
   },
   "allowScripts": {
     "core-js-pure@3.44.0": true,
