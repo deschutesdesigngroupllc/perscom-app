@@ -314,4 +314,4 @@ if ($query->doesntExist()) { ... }
 ## Repeated Queries Become Scopes
 
 A query condition repeated in three or more places becomes a local scope, written as a
-`scopeXxx()` method (see `.ai/rules/models.md`).
+`#[Scope]` method (see `.ai/rules/models.md`).

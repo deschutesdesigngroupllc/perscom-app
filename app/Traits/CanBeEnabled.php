@@ -6,6 +6,7 @@ namespace App\Traits;
 
 use App\Models\Scopes\EnabledScope;
 use Eloquent;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -18,12 +19,14 @@ trait CanBeEnabled
         static::addGlobalScope(new EnabledScope);
     }
 
-    protected function scopeEnabled(Builder $query): void
+    #[Scope]
+    protected function enabled(Builder $query): void
     {
         $query->withoutGlobalScope(EnabledScope::class)->where('enabled', true);
     }
 
-    protected function scopeDisabled(Builder $query): void
+    #[Scope]
+    protected function disabled(Builder $query): void
     {
         $query->withoutGlobalScope(EnabledScope::class)->where('enabled', false);
     }

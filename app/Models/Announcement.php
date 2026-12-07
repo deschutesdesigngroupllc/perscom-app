@@ -16,6 +16,7 @@ use App\Traits\HasResourceUrl;
 use Filament\Support\Contracts\HasColor;
 use Filament\Support\Contracts\HasLabel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Collection;
@@ -94,7 +95,8 @@ class Announcement extends Model implements Enableable, HasColor, HasLabel
         ];
     }
 
-    protected function scopeGlobal(Builder $query): void
+    #[Scope]
+    protected function global(Builder $query): void
     {
         $query->where('global', true);
     }
