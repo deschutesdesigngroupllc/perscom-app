@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\Tasks\TasksController;
 use App\Http\Controllers\Api\TrainingRecords\TrainingRecordsController;
 use App\Http\Controllers\Api\Units\UnitsController;
 use App\Http\Controllers\Api\Users\UsersController;
+use App\Services\ApiKeyService;
 use Orion\Http\Controllers\Controller;
 use ReflectionClass;
 
@@ -95,7 +96,8 @@ class ApiResourceRegistry
     }
 
     /**
-     * The scopes MCP clients should request so the API grants read access to every exposed resource.
+     * The scopes MCP clients should request: read access to every exposed resource, plus the scope
+     * that lets the connection manage the member's own API keys.
      *
      * @return array<int, string>
      */
@@ -104,6 +106,7 @@ class ApiResourceRegistry
         return collect(static::all())
             ->pluck('scope')
             ->prepend('mcp:use')
+            ->push(ApiKeyService::MANAGE_SCOPE)
             ->unique()
             ->values()
             ->all();

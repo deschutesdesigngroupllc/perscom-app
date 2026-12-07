@@ -8,6 +8,7 @@ use App\Http\Controllers\Mcp\ProtectedResourceMetadataController;
 use App\Mcp\ApiResourceRegistry;
 use App\Models\Rank;
 use App\Models\Unit;
+use App\Services\ApiKeyService;
 use App\Settings\OrganizationSettings;
 use Illuminate\Support\Str;
 use Laravel\Passport\Token;
@@ -43,19 +44,46 @@ class PerscomServerTest extends McpTestCase
         $this->mcp('tools/list', [], $token)->assertUnauthorized();
     }
 
-    public function test_every_tool_is_marked_read_only(): void
+    public function test_only_the_api_key_tools_can_change_anything(): void
     {
-        $tools = collect($this->mcp('tools/list', [], $this->apiKey(['view:user']))->assertOk()->json('result.tools'));
+        $tools = collect($this->mcp('tools/list', [], $this->apiKey(['view:user']))->assertOk()->json('result.tools'))
+            ->keyBy('name');
+
+        $readOnly = [
+            'list_resources', 'search_resource', 'get_resource', 'get_current_user',
+            'search_api', 'get_api_endpoint', 'validate_api_request', 'get_api_guide', 'list_api_keys',
+        ];
 
         $this->assertEqualsCanonicalizing(
-            ['list_resources', 'search_resource', 'get_resource', 'get_current_user'],
-            $tools->pluck('name')->all(),
+            [...$readOnly, 'create_api_key', 'rotate_api_key', 'revoke_api_key'],
+            $tools->keys()->all(),
         );
 
-        $tools->each(function (array $tool): void {
-            $this->assertTrue($tool['annotations']['readOnlyHint'], sprintf('[%s] is not marked read-only.', $tool['name']));
-            $this->assertFalse($tool['annotations']['openWorldHint']);
+        collect($readOnly)->each(function (string $name) use ($tools): void {
+            $this->assertTrue(
+                $tools[$name]['annotations']['readOnlyHint'],
+                sprintf('[%s] is not marked read-only.', $name),
+            );
         });
+
+        $this->assertFalse($tools['create_api_key']['annotations']['readOnlyHint']);
+        $this->assertFalse($tools['create_api_key']['annotations']['destructiveHint']);
+        $this->assertTrue($tools['rotate_api_key']['annotations']['destructiveHint']);
+        $this->assertTrue($tools['revoke_api_key']['annotations']['destructiveHint']);
+
+        $tools->each(fn (array $tool): null => $this->assertFalse(
+            $tool['annotations']['openWorldHint'],
+            sprintf('[%s] is marked open-world.', $tool['name']),
+        ));
+    }
+
+    public function test_the_metadata_offers_the_api_key_scope(): void
+    {
+        $this->getJson($this->tenant->url.'/.well-known/oauth-protected-resource/mcp')
+            ->assertOk()
+            ->assertJsonFragment(['scopes_supported' => ApiResourceRegistry::scopes()]);
+
+        $this->assertContains(ApiKeyService::MANAGE_SCOPE, ApiResourceRegistry::scopes());
     }
 
     public function test_the_organization_structure_resource_lists_ranks_units_and_positions(): void

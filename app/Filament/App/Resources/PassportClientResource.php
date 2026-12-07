@@ -12,6 +12,7 @@ use App\Filament\App\Resources\PassportClientResource\Pages\ViewPassportClient;
 use App\Models\Enums\PassportClientType;
 use App\Models\PassportClient;
 use App\Models\Tenant;
+use App\Services\ApiKeyService;
 use BackedEnum;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -102,7 +103,10 @@ class PassportClientResource extends BaseResource
                                     ->searchable()
                                     ->multiple()
                                     ->live()
-                                    ->options(fn (): Collection => Passport::scopes()->pluck('id', 'id')->sort())
+                                    ->options(fn (): Collection => Passport::scopes()
+                                        ->pluck('id', 'id')
+                                        ->except(ApiKeyService::RESERVED_SCOPES)
+                                        ->sort())
                                     ->hidden(fn (Get $get): mixed => $get('all_scopes')),
                                 Checkbox::make('all_scopes')
                                     ->default(true)

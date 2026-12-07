@@ -3,8 +3,8 @@
 Static service classes that hold the application's domain logic, called from controllers, Filament
 pages, jobs, observers, and MCP tools. This file covers the services that face outside the
 dashboard: token-based calendar and RSS feeds, service profile share images, the internal API
-bridge, and the Discord and Slack integrations, along with the controllers, middleware, and
-notification channel that sit around them.
+bridge, the API docs and API key services, and the Discord and Slack integrations, along with
+the controllers, middleware, and notification channel that sit around them.
 
 ## Private Feeds
 
@@ -105,6 +105,16 @@ request and clears the facade's resolved instance.
   exceptions.
 
 Covered by `tests/Feature/Tenant/Services/InternalApiServiceTest.php`.
+
+## API Docs and API Keys
+
+`ApiDocsService` reads the published OpenAPI spec and the docs.perscom.io guides for the MCP API
+reference tools: search, endpoint detail with the scope each route needs, curl examples, and
+request validation. `ApiKeyService` creates, rotates, and revokes personal API keys with the
+scope-ceiling, expiry, and audit rules the MCP key tools and the dashboard's Rotate action share.
+Both are documented in `app/Mcp/CLAUDE.md`. Covered by
+`tests/Feature/Tenant/Mcp/Tools/ApiDocsToolsTest.php`, `ApiKeyToolsTest.php`, and
+`tests/Feature/Tenant/Services/ApiKeyServiceTest.php`.
 
 ## Discord and Slack Installs
 
