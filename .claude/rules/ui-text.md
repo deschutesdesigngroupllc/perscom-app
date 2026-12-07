@@ -27,8 +27,8 @@ system models it.
 
 Labels, headings, buttons, tabs, and modal headings are Title Case: capitalize every word except
 articles (`a`, `an`, `the`), coordinating conjunctions (`and`, `but`, `or`, `nor`), and short
-prepositions (`as`, `at`, `by`, `for`, `in`, `of`, `on`, `to`, `via`, `with`), unless the word
-opens or closes the label.
+prepositions (`as`, `at`, `by`, `for`, `from`, `in`, `of`, `on`, `per`, `to`, `via`, `vs`, `with`),
+unless the word opens or closes the label. `App\Support\Label::MINOR_WORDS` holds the same list.
 
 | Wrong                | Right                |
 |----------------------|----------------------|

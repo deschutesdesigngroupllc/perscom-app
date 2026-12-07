@@ -1,9 +1,11 @@
 # Member Actions
 
-This directory holds the shared Filament actions that act on members: the "Add Record" menu and its
-single-member and bulk record actions, the archive and delete actions for a member, and the
-`AppliesChangeSets` concern they share. `app/Filament/Forms/Components/MemberSelect.php`, the
-member picker the record forms use, is covered here too because the menu hands members to it.
+This directory holds shared Filament actions. This file covers the ones that act on members: the
+"Add Record" menu and its single-member and bulk record actions, the archive and delete actions
+for a member, and the `AppliesChangeSets` concern they share. `ClaimInviteAction`,
+`InviteAction`, and `CopyAction` also live here and are not covered.
+`app/Filament/Forms/Components/MemberSelect.php`, the member picker the record forms use, is
+covered here too because the menu hands members to it.
 
 ## Where the Actions Appear
 
@@ -124,11 +126,11 @@ none of these guards.
 
 ## MemberSelect
 
-`MemberSelect` is the member picker for record, document, event, message, and task forms. It
-searches on the server instead of preloading every member: `searchMembers()` matches `name` or
-`email` with `LIKE`, orders by name, and stops at `SEARCH_LIMIT` (50). Labels read "rank
-abbreviation, name · unit" so members with the same name can be told apart, and `labelsFor()`
-loads the ranks and units for a whole result set in two queries.
+`MemberSelect` is the member picker for record, document, event, message, submission, and task
+forms. It searches on the server instead of preloading every member: `searchMembers()` matches
+`name` or `email` with `LIKE`, orders by name, and stops at `SEARCH_LIMIT` (50). Labels read
+"rank abbreviation, name · unit" so members with the same name can be told apart, and
+`labelsFor()` loads the ranks and units for a whole result set in two queries.
 
 - Search matches email even where `DashboardSettings::user_hidden_fields` hides email on the
   profile. Labels never show the email.
