@@ -1,0 +1,8 @@
+# PERSCOM Documentation
+
+## Docs
+
+- [Introduction](https://docs.perscom.io/docs/introduction.md): Welcome to the official PERSCOM documentation.
+- [Authentication](https://docs.perscom.io/api-reference/authentication.md): Learn how to authenticate requests to the PERSCOM API.
+- [Webhooks](https://docs.perscom.io/integrations/webhooks.md): Receive real-time notifications when data changes in PERSCOM.
+- [Create announcement](https://docs.perscom.io/api-reference/endpoints/announcements/create-announcement.md)

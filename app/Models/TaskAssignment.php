@@ -13,6 +13,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Appends;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -134,7 +135,8 @@ class TaskAssignment extends Pivot
         });
     }
 
-    protected function scopeAssigned(Builder $query): void
+    #[Scope]
+    protected function assigned(Builder $query): void
     {
         $query->whereNull('completed_at')->where(function (Builder $query): void {
             $query->whereNull('expires_at')->orWhere(function (Builder $query): void {

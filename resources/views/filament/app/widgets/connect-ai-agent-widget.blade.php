@@ -23,7 +23,8 @@
 
         <p class="mt-2 max-w-2xl text-base text-gray-600 dark:text-gray-400">
           Connect Claude, Cursor or any AI tool that supports MCP. Ask about your roster, records, awards and training in plain
-          English. It's read-only, everyone sees only what their account allows, and it doesn't use your PERSCOM AI allowance.
+          English. It reads your data and, with the manage:apikey scope, can manage your own API keys. Everyone sees only what
+          their account allows, and it doesn't use your PERSCOM AI allowance.
         </p>
 
         <div class="mt-6">

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Traits;
 
 use App\Models\Scopes\VisibleScope;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -17,12 +18,14 @@ trait CanBeHidden
         static::addGlobalScope(new VisibleScope);
     }
 
-    protected function scopeHidden(Builder $query): void
+    #[Scope]
+    protected function hidden(Builder $query): void
     {
         $query->withoutGlobalScope(VisibleScope::class)->where('hidden', true);
     }
 
-    protected function scopeVisible(Builder $query): void
+    #[Scope]
+    protected function visible(Builder $query): void
     {
         $query->withoutGlobalScope(VisibleScope::class)->where('hidden', false);
     }

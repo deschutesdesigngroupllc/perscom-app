@@ -20,7 +20,7 @@ class SpecController extends Controller
     public function index(): Response
     {
         $response = Http::timeout(10)
-            ->get('https://raw.githubusercontent.com/deschutesdesigngroupllc/perscom-docs/master/api-reference/openapi.json');
+            ->get(config('api.spec_url'));
 
         if (! $response->successful()) {
             throw new NotFoundHttpException('The requested file could not be found.');

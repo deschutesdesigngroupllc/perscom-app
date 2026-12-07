@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Traits\ClearsApiCache;
 use App\Traits\ClearsResponseCache;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -91,12 +92,14 @@ class EventOccurrence extends Model
         return $this->hasMany(EventRegistration::class);
     }
 
-    protected function scopeCancelled(Builder $query): void
+    #[Scope]
+    protected function cancelled(Builder $query): void
     {
         $query->whereNotNull('cancelled_at');
     }
 
-    protected function scopeActive(Builder $query): void
+    #[Scope]
+    protected function active(Builder $query): void
     {
         $query->whereNull('cancelled_at');
     }

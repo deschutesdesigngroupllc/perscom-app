@@ -55,7 +55,7 @@ from inside one.
 
 ## Queues and Connections
 
-`Concerns\ConfiguresTenantQueue::configureForTenancy(?string $queue, ?string $connection =
+`Concerns\ConfiguresTenantQueue::configureForTenancy(?string $queue = null, ?string $connection =
 'central')` applies a queue and connection only when tenancy is enabled; self-hosted, the job stays
 on the default queue and connection. Pass `null` for either to leave it alone, as
 `Tenant/PurgeApiCache` does with `connection: null` so it keeps the tenant-aware connection.

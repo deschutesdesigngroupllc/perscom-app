@@ -3,9 +3,9 @@
 This directory holds the Livewire widgets on the tenant app panel's dashboard
 (`app/Filament/App/Pages/Dashboard.php`): the owner's launch checklist, the admin to-do list, the
 signed-in member's service record and upcoming events, and the shared base class behind the
-announcement and news cards. Each widget renders a Blade view under
-`resources/views/filament/app/widgets/`, and its tests live in
-`tests/Feature/Tenant/Filament/App/Widgets/`.
+announcement and news cards. Each widget except `CalendarWidget`, which uses its calendar
+package's view, renders a Blade view under `resources/views/filament/app/widgets/`, and its tests
+live in `tests/Feature/Tenant/Filament/App/Widgets/`.
 
 ## Registration and Order
 
@@ -68,8 +68,9 @@ Inside the member widgets, content is filtered by policy, not by the widget perm
 `LaunchPlanWidget::getSteps()` derives every step from data each time it runs; nothing is ticked by
 hand. Notable rules:
 
-- `profile` counts as done only when the owner's name is no longer `Admin`, the placeholder name
-  `App\Actions\Tenant\SetupTenantAccount` gives the founder when signup has no founder name.
+- `profile` counts as done only when the owner has a rank and a unit and their name is no longer
+  `Admin`, the placeholder name `App\Actions\Tenant\SetupTenantAccount` gives the founder when
+  signup has no founder name.
 - `members` is done when users plus pending invites exceed `MEMBER_TARGET`, so the founder does not
   count toward the target.
 - `url` links to the Dashboard settings page with `?tab=domain::data::tab`; renaming that tab

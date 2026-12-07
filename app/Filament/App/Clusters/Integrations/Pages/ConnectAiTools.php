@@ -61,7 +61,11 @@ class ConnectAiTools extends Page
         return $schema
             ->components([
                 Section::make('MCP Server')
-                    ->description('This connection is read-only. AI tools can look up members, the organization structure and personnel records, but cannot change anything.')
+                    ->description(
+                        'AI tools can look up members, the organization structure and personnel records, and learn '
+                        .'how to use the PERSCOM API. They never change records. With the manage:apikey scope, they '
+                        .'can create, rotate and revoke your own API keys.',
+                    )
                     ->schema([
                         TextInput::make('serverUrl')
                             ->label('Server URL')

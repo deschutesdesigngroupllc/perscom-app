@@ -47,9 +47,9 @@ in one transaction and returns created and existing counts per entry in its `SEC
   every unit exists, and a missing parent, the unit itself, or one of its descendants is skipped.
 - **List order is display order for new records.** Ranks are listed most senior first, which
   `PromotionEligibilityService` and the rank API rely on. Positions, specialties, ranks, statuses,
-  groups, units, awards, qualifications, and credentials use `CanBeOrdered`, so each new record is
-  appended after the existing ones in list order. A matched existing record keeps its place. Forms
-  and slots have no `order` column.
+  groups, units, slots, awards, qualifications, and credentials use `CanBeOrdered`, so each new
+  record is appended after the existing ones in list order. A matched existing record keeps its
+  place. Forms have no `order` column.
 - **Form keys are snake case in JSON.** `FormData` maps names with `SnakeCaseMapper`, so preset
   and exported JSON use `success_message` and `is_public`. Every other data object uses its
   property names as written.

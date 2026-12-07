@@ -17,6 +17,7 @@ use App\Traits\HasResourceLabel;
 use App\Traits\HasResourceUrl;
 use Filament\Support\Contracts\HasLabel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -103,7 +104,8 @@ class Group extends Model implements HasLabel, Hideable, Sortable
             ->as(UnitGroup::class);
     }
 
-    protected function scopeForAutomaticRoster(Builder $query, ?string $groupId = null): void
+    #[Scope]
+    protected function forAutomaticRoster(Builder $query, ?string $groupId = null): void
     {
         $query
             ->unless($groupId === null, fn (Builder $query): Builder => $query->where('groups.id', $groupId))
@@ -138,7 +140,8 @@ class Group extends Model implements HasLabel, Hideable, Sortable
             ]);
     }
 
-    protected function scopeForManualRoster(Builder $query, ?string $groupId = null): void
+    #[Scope]
+    protected function forManualRoster(Builder $query, ?string $groupId = null): void
     {
         $query
             ->unless($groupId === null, fn (Builder $query): Builder => $query->where('groups.id', $groupId))

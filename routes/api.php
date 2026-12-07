@@ -73,6 +73,7 @@ use App\Http\Controllers\Api\Users\UsersSpecialtyController;
 use App\Http\Controllers\Api\Users\UsersStatusController;
 use App\Http\Controllers\Api\Users\UsersStatusRecordsController;
 use App\Http\Controllers\Api\Users\UsersTasksController;
+use App\Http\Controllers\Api\Users\UsersTrainingRecordsController;
 use App\Http\Controllers\Api\Users\UsersUnitController;
 use App\Http\Controllers\Api\Widgets\WidgetController;
 use App\Http\Middleware\ApiHeaders;
@@ -217,7 +218,7 @@ Route::group([
         Orion::hasManyResource('users', 'qualification-records', UsersQualificationRecordsController::class);
         Orion::hasManyResource('users', 'rank-records', UsersRankRecordsController::class);
         Orion::hasManyResource('users', 'service-records', UsersServiceRecordsController::class);
-        Orion::hasManyResource('users', 'training-records', UsersRankRecordsController::class);
+        Orion::hasManyResource('users', 'training-records', UsersTrainingRecordsController::class);
         Orion::belongsToResource('users', 'position', UsersPositionController::class);
         Orion::belongsToResource('users', 'rank', UsersRankController::class);
         Orion::belongsToResource('users', 'specialty', UsersSpecialtyController::class);

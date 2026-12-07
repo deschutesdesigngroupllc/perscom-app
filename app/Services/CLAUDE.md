@@ -3,8 +3,8 @@
 Static service classes that hold the application's domain logic, called from controllers, Filament
 pages, jobs, observers, and MCP tools. This file covers the services that face outside the
 dashboard: token-based calendar and RSS feeds, service profile share images, the internal API
-bridge, and the Discord and Slack integrations, along with the controllers, middleware, and
-notification channel that sit around them.
+bridge, the API docs and API key services, and the Discord and Slack integrations, along with
+the controllers, middleware, and notification channel that sit around them.
 
 ## Private Feeds
 
@@ -31,6 +31,9 @@ cannot hold a session. Both are authenticated by one secret, `users.calendar_fee
 | `app.events.calendar`         | `Events\CalendarController`   | One event or occurrence, `.ics` |
 | `app.rss-feeds.announcements` | `AnnouncementsFeedController` | Latest 25 announcements, RSS    |
 | `app.rss-feeds.news`          | `NewsFeedController`          | Latest 25 newsfeed items, RSS   |
+
+`app.events.calendar` is the exception to the token rules above: it sits under `auth:web` at
+`events/{event}/calendar.ics`, takes no token, and checks `view` on the event itself.
 
 ### Calendar Feeds
 
@@ -103,6 +106,16 @@ request and clears the facade's resolved instance.
 
 Covered by `tests/Feature/Tenant/Services/InternalApiServiceTest.php`.
 
+## API Docs and API Keys
+
+`ApiDocsService` reads the published OpenAPI spec and the docs.perscom.io guides for the MCP API
+reference tools: search, endpoint detail with the scope each route needs, curl examples, and
+request validation. `ApiKeyService` creates, rotates, and revokes personal API keys with the
+scope-ceiling, expiry, and audit rules the MCP key tools and the dashboard's Rotate action share.
+Both are documented in `app/Mcp/CLAUDE.md`. Covered by
+`tests/Feature/Tenant/Mcp/Tools/ApiDocsToolsTest.php`, `ApiKeyToolsTest.php`, and
+`tests/Feature/Tenant/Services/ApiKeyServiceTest.php`.
+
 ## Discord and Slack Installs
 
 Discord and Slack redirect every organization to one OAuth callback on the central auth domain,
@@ -126,8 +139,9 @@ Every outcome, including a denied authorization, an expired or foreign state, an
 provider, ends in a Filament notification and a redirect to the provider's tab on
 `ConnectedServices`; a non-owner is sent to the dashboard. Throw `IntegrationConnectionException`
 from the closure for a message the admin should see. A new OAuth provider needs an `installUrl()`
-on its service, an entry in the `whereIn('provider', ...)` lists in both route files, a connect
-route named `app.integrations.{provider}.connect`, and a connect controller using the trait. The
+on its service, an arm in `InstallController`'s `match`, an entry in the `whereIn('provider', ...)`
+lists in both route files, a connect route named `app.integrations.{provider}.connect`, and a
+connect controller using the trait. The
 tests are `DiscordConnectControllerTest` and `SlackConnectControllerTest` under
 `tests/Feature/Tenant/Http/Controllers/App/Integrations/`.
 

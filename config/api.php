@@ -35,6 +35,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | API Documentation
+    |--------------------------------------------------------------------------
+    |
+    | Where the published OpenAPI spec and the documentation site live. The
+    | spec is proxied at /spec.json and, with the docs, is read by the MCP
+    | server to describe endpoints and validate requests.
+    |
+    */
+
+    'spec_url' => env(
+        'API_SPEC_URL',
+        'https://raw.githubusercontent.com/deschutesdesigngroupllc/perscom-docs/master/api-reference/openapi.json',
+    ),
+
+    'docs_url' => env('API_DOCS_URL', 'https://docs.perscom.io'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Scopes
     |--------------------------------------------------------------------------
     |
@@ -116,6 +134,7 @@ return [
         'create:issuer' => 'Can create an issuer',
         'update:issuer' => 'Can update an issuer',
         'delete:issuer' => 'Can delete an issuer',
+        'manage:apikey' => 'Can create, rotate and revoke your own API keys',
         'view:message' => 'Can view a message',
         'create:message' => 'Can create a message',
         'update:message' => 'Can update a message',
