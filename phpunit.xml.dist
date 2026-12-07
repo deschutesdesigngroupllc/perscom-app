@@ -29,6 +29,7 @@
   </coverage>
 
   <php>
+    <ini name="precision" value="14"/>
     <env name="API_URL" value="http://api.lvh.me"/>
     <env name="API_VERSION" value="v2"/>
     <env name="APP_ENV" value="testing"/>
