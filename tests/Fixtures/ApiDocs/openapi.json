@@ -1,0 +1,112 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "PERSCOM Test API", "version": "v2" },
+  "servers": [{ "url": "https://api.perscom.io" }],
+  "security": [{ "ApiKey": [] }],
+  "components": {
+    "securitySchemes": { "ApiKey": { "type": "http", "scheme": "bearer" } },
+    "schemas": {
+      "Announcement": {
+        "type": "object",
+        "required": ["title", "content", "color"],
+        "properties": {
+          "title": { "type": "string", "maxLength": 255 },
+          "content": { "type": "string" },
+          "color": { "type": "string" },
+          "enabled": { "type": "boolean", "default": true },
+          "id": { "type": "integer", "readOnly": true }
+        }
+      },
+      "AnnouncementResource": {
+        "type": "object",
+        "properties": { "id": { "type": "integer" }, "title": { "type": "string" } }
+      }
+    }
+  },
+  "paths": {
+    "/{version}/announcements": {
+      "parameters": [
+        { "name": "version", "in": "path", "required": true, "schema": { "type": "string", "enum": ["v1", "v2"] } }
+      ],
+      "get": {
+        "tags": ["Announcements"],
+        "summary": "Get a list of announcements",
+        "responses": { "200": { "description": "OK" } }
+      },
+      "post": {
+        "tags": ["Announcements"],
+        "summary": "Create announcement",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Announcement" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object", "properties": { "data": { "$ref": "#/components/schemas/AnnouncementResource" } } }
+              }
+            }
+          },
+          "422": { "description": "Unprocessable" }
+        }
+      }
+    },
+    "/{version}/announcements/batch": {
+      "parameters": [
+        { "name": "version", "in": "path", "required": true, "schema": { "type": "string", "enum": ["v1", "v2"] } }
+      ],
+      "patch": {
+        "tags": ["Announcements"],
+        "summary": "Update a batch of announcements",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resources": { "type": "object", "properties": { "{key}": { "$ref": "#/components/schemas/Announcement" } } }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/{version}/announcements/{announcement}": {
+      "parameters": [
+        { "name": "version", "in": "path", "required": true, "schema": { "type": "string", "enum": ["v1", "v2"] } },
+        { "name": "announcement", "in": "path", "required": true, "schema": { "type": "integer" } }
+      ],
+      "get": {
+        "tags": ["Announcements"],
+        "summary": "Get announcement",
+        "responses": { "200": { "description": "OK" } }
+      },
+      "patch": {
+        "tags": ["Announcements"],
+        "summary": "Update announcement",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Announcement" } } }
+        },
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "tags": ["Announcements"],
+        "summary": "Delete announcement",
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/{version}/users": {
+      "parameters": [
+        { "name": "version", "in": "path", "required": true, "schema": { "type": "string", "enum": ["v1", "v2"] } }
+      ],
+      "get": {
+        "tags": ["Users"],
+        "summary": "Get a list of users",
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  }
+}

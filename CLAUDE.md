@@ -1,11 +1,13 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this
+repository.
 
 ## Development Commands
 
 ### Testing
-- `composer test` - Run PHPUnit tests without coverage (parallel execution)
+- `composer test` - Run the test suite through `php artisan test` (Pest runner) in parallel, without
+  coverage
 - `composer test-coverage` - Run tests with coverage (parallel execution)
 - `composer test-filter <pattern>` - Run specific tests by filter pattern
 - `composer test-suite` - Run both static analysis and tests
@@ -16,14 +18,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `composer rector` - Apply automated refactoring with Rector
 
 ### Development Workflow
+- `composer setup` - First-time install: dependencies, `.env`, app, JWT, and Passport keys, assets,
+  and `perscom:install`
 - `composer dev` - Start concurrent development services (Horizon, Pail logs, Vite)
-- `composer reset` - Full reset: install dependencies, build assets, fresh migration with seeding
+- `composer reset` - Full reset: install dependencies, build assets, fresh migration with seeding,
+  purge Horizon, clear caches, and regenerate IDE helpers
 - `composer ide` - Generate IDE helper files for better autocomplete
 
 ### Frontend
 - `npm run dev` - Start Vite development server
 - `npm run build` - Build production assets
-- `npm run format` - Format Blade, JS, and JSON files with Prettier
+- `npm run format` - Format Blade, JS, JSX, and JSON files with Prettier
 
 ### Database & Tenancy
 - `php artisan tenants:run --tenants=1 <command>` - Run artisan commands on specific tenant
@@ -31,27 +36,37 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Architecture Overview
 
-This is a **multi-tenant Laravel application** using the Stancl/Tenancy package for tenant isolation. The application serves as a military/organization management system with role-based permissions.
+This is a **multi-tenant Laravel application** using the Stancl/Tenancy package for tenant
+isolation. The application serves as a military/organization management system with role-based
+permissions.
 
 ### Key Architectural Patterns
 
 **Multi-Tenancy**
-- Each tenant gets its own database with `tenant_<id>_<env>` naming
-- Tenancy is initialized by subdomain: `{tenant}.domain.com`
+- Tenancy is switched by `config('tenancy.enabled')` (`TENANT_ENABLED`, off by default). When it is
+  off, the app is a self-hosted single organization on the central database; tests and the SaaS
+  deployment run with it on. `app/Jobs/CLAUDE.md` covers how jobs handle both modes
+- Each tenant gets its own database with `tenant<id>_<env>` naming
+- Tenancy is initialized by subdomain (`{tenant}.domain.com`) or custom domain, and API requests
+  can name the tenant with the `X-Perscom-Id` header
 - Central domain hosts the main landing pages and tenant management
 - Tenant-specific middleware handles context switching automatically
 
 **Domain-Driven Structure**
-- Models are organized by domain (Users, Awards, Records, etc.)
+- Models live flat in `app/Models`, with enums in `app/Models/Enums` and global scopes in
+  `app/Models/Scopes`
 - Extensive use of Eloquent relationships and scopes
 - Custom field data system for flexible entity attributes
 - Audit logging via Spatie ActivityLog
 
 **API-First Design**
 - RESTful API using Laravel Orion for automatic CRUD endpoints
-- JWT authentication via php-open-source-saver/jwt-auth and OAuth2 via Laravel Passport
+- API keys are Laravel Passport personal access tokens, and OAuth2 apps use Passport's
+  authorization code and client credentials grants. The `api` guard also accepts JWTs from
+  php-open-source-saver/jwt-auth, used by the embeddable widgets
 - API versioning and comprehensive logging
 - Rate limiting and permission-based access control
+- The OpenAPI spec lives in the perscom-docs repository and is served at `/spec.json`
 
 **Queue-Based Processing**
 - Laravel Horizon for queue management
@@ -66,13 +81,13 @@ This is a **multi-tenant Laravel application** using the Stancl/Tenancy package 
 - Social authentication integration
 
 **Records System**
-- Assignment, Award, Combat, Service, and Training records
+- Assignment, Award, Combat, Qualification, Rank, Service, Status, and Training records
 - Qualification and competency tracking
 - Document management with categories and tags
 
 **Communication**
 - Internal messaging system with notifications
-- Discord and Twilio integrations for external notifications
+- Discord, Slack, and Twilio integrations for external notifications
 - Mass email capabilities
 
 **Scheduling & Events**
@@ -80,13 +95,22 @@ This is a **multi-tenant Laravel application** using the Stancl/Tenancy package 
 - Recurring schedules with RRule support
 - Event registration and attendance tracking
 
+**AI and Automation**
+- An AI copilot and organization blueprint agent built on laravel/ai (`app/Ai`)
+- An MCP server over the API (`app/Mcp`)
+- Automations that react to record events
+
 ## Important Notes
 
-- Always use `php artisan tenants:run` when working with tenant-specific data
+- Always use `php artisan tenants:run` when working with tenant-specific data while tenancy is
+  enabled
 - The application uses strict typing (`declare(strict_types=1)`)
 - Code style follows Laravel Pint rules with custom configurations
-- All database changes require both central and tenant migrations
-- API requests require proper JWT tokens and permissions
+- Migrations live in `database/migrations/central` (tenancy only) and
+  `database/migrations/tenant`; with tenancy off, only the tenant and `database/settings/tenant`
+  migrations run, against the default connection
+- API requests require a valid API key or OAuth token with the right scopes and permissions
+- Tests are PHPUnit-style classes run by Pest; see `.ai/rules/tests.md`
 - Test database uses MySQL with `testing` database name
 
 ===

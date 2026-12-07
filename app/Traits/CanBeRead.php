@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Traits;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -22,12 +23,14 @@ trait CanBeRead
         return tap($this, fn (Model $model): bool => $model->update(['read_at' => null]));
     }
 
-    protected function scopeRead(Builder $query): void
+    #[Scope]
+    protected function read(Builder $query): void
     {
         $query->whereNotNull('read_at');
     }
 
-    protected function scopeUnread(Builder $query): void
+    #[Scope]
+    protected function unread(Builder $query): void
     {
         $query->whereNull('read_at');
     }

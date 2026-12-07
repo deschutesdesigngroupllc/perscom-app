@@ -13,21 +13,21 @@ strict types, and the rewrites they make. Nothing here restates what those tools
 Follow Laravel defaults: `php artisan make:*` decides where a file goes. Beyond the skeleton, these
 folders carry a pattern the app has committed to:
 
-| Directory           | Holds                                                               |
-|---------------------|---------------------------------------------------------------------|
-| `app/Actions/`      | Single-purpose classes with one `handle()` (`.ai/rules/actions.md`) |
-| `app/Ai/`           | AI assistant tools and agents                                       |
-| `app/Contracts/`    | Interfaces                                                          |
-| `app/Data/`         | DTOs extending spatie/laravel-data `Data`                           |
-| `app/Filament/`     | Panels: `Admin` (central), `App` (tenant), shared `Actions`         |
-| `app/Forms/`        | Reusable Filament form components built from a static `make()`      |
-| `app/Mcp/`          | MCP server tools                                                    |
-| `app/Models/Enums/` | Backed enums                                                        |
-| `app/Services/`     | Stateless services exposing static methods                          |
-| `app/Settings/`     | spatie/laravel-settings classes                                     |
-| `app/Support/`      | Small shared helpers (`Brand`, `Label`, and the like)               |
-| `app/Traits/`       | Model concern traits (`Has*`, `CanBe*`, `Clears*`)                  |
-| `operations/`       | One-time data operations, see `one-time-operations.md`              |
+| Directory           | Holds                                                                 |
+|---------------------|-----------------------------------------------------------------------|
+| `app/Actions/`      | Single-purpose classes with one `handle()` (`.ai/rules/actions.md`)   |
+| `app/Ai/`           | AI assistant tools and agents                                         |
+| `app/Contracts/`    | Interfaces                                                            |
+| `app/Data/`         | DTOs extending spatie/laravel-data `Data`                             |
+| `app/Filament/`     | Panels: `Admin` (central), `App` (tenant), `Public`, shared `Actions` |
+| `app/Forms/`        | Reusable Filament form components built from a static `make()`        |
+| `app/Mcp/`          | MCP server tools                                                      |
+| `app/Models/Enums/` | Backed enums                                                          |
+| `app/Services/`     | Stateless services exposing static methods                            |
+| `app/Settings/`     | spatie/laravel-settings classes                                       |
+| `app/Support/`      | Small shared helpers (`Brand`, `Label`, and the like)                 |
+| `app/Traits/`       | Model concern traits (`Has*`, `CanBe*`, `Clears*`)                    |
+| `operations/`       | One-time data operations, see `one-time-operations.md`                |
 
 There is no repository layer and no domain or module folder. Query Eloquent directly.
 
@@ -314,4 +314,4 @@ if ($query->doesntExist()) { ... }
 ## Repeated Queries Become Scopes
 
 A query condition repeated in three or more places becomes a local scope, written as a
-`scopeXxx()` method (see `.ai/rules/models.md`).
+`#[Scope]` method (see `.ai/rules/models.md`).

@@ -12,6 +12,7 @@ use App\Traits\HasUser;
 use Exception;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -122,7 +123,8 @@ class EventRegistration extends Pivot
         });
     }
 
-    protected function scopeFuture(Builder $query): void
+    #[Scope]
+    protected function future(Builder $query): void
     {
         $query->whereRelation('event', function (Builder $query): void {
             /** @phpstan-ignore-next-line **/

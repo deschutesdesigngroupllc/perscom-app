@@ -11,9 +11,12 @@ use App\Filament\App\Resources\PassportTokenResource\Pages\ListPassportTokens;
 use App\Filament\App\Resources\PassportTokenResource\Pages\ViewPassportToken;
 use App\Models\PassportClient;
 use App\Models\PassportToken;
+use App\Models\User;
+use App\Services\ApiKeyService;
 use App\Services\UserSettingsService;
 use App\Settings\OrganizationSettings;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -33,6 +36,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Laravel\Passport\Passport;
 use UnitEnum;
 
@@ -75,7 +79,10 @@ class PassportTokenResource extends BaseResource
                                     ->multiple()
                                     ->live()
                                     ->disabled(fn ($operation): bool => $operation !== 'create')
-                                    ->options(fn (): Collection => Passport::scopes()->pluck('id', 'id')->sort())
+                                    ->options(fn (): Collection => Passport::scopes()
+                                        ->pluck('id', 'id')
+                                        ->except(ApiKeyService::RESERVED_SCOPES)
+                                        ->sort())
                                     ->hidden(fn (Get $get): mixed => $get('all_scopes')),
                                 Checkbox::make('all_scopes')
                                     ->visibleOn('create')
@@ -158,6 +165,30 @@ class PassportTokenResource extends BaseResource
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make(),
+                Action::make('rotate')
+                    ->icon(Heroicon::OutlinedArrowPath)
+                    ->color('warning')
+                    ->requiresConfirmation()
+                    ->modalHeading('Rotate API Key')
+                    ->modalDescription(
+                        'A new key with the same name, scopes and lifetime replaces this one, and this key stops '
+                        .'working immediately. Update anything that uses it with the new key.',
+                    )
+                    ->modalSubmitActionLabel('Rotate Key')
+                    ->visible(fn (PassportToken $record): bool => ! $record->revoked
+                        && Auth::user()?->can('create', PassportToken::class)
+                        && Auth::user()->can('delete', $record))
+                    ->successNotificationTitle('The API key has been rotated.')
+                    ->action(function (PassportToken $record, Action $action): void {
+                        /** @var User $user */
+                        $user = Auth::user();
+
+                        /** @var PassportToken $replacement */
+                        $replacement = ApiKeyService::rotate($user, $record, null, via: 'dashboard')->getToken();
+
+                        $action->success();
+                        $action->redirect(static::getUrl('view', ['record' => $replacement]));
+                    }),
                 DeleteAction::make(),
             ])
             ->toolbarActions([

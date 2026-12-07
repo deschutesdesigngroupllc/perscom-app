@@ -10,6 +10,7 @@ use App\Models\Enums\AutomationTrigger;
 use App\Models\Enums\ModelUpdateLookupType;
 use App\Models\Enums\NotificationChannel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
 use Illuminate\Database\Eloquent\Collection;
@@ -184,29 +185,34 @@ class Automation extends Model
         return $this->action_type === AutomationActionType::MODEL_UPDATE;
     }
 
-    protected function scopeEnabled(Builder $query): Builder
+    #[Scope]
+    protected function enabled(Builder $query): Builder
     {
         return $query->where('enabled', true);
     }
 
-    protected function scopeForTrigger(Builder $query, AutomationTrigger|string $trigger): Builder
+    #[Scope]
+    protected function forTrigger(Builder $query, AutomationTrigger|string $trigger): Builder
     {
         $value = $trigger instanceof AutomationTrigger ? $trigger->value : $trigger;
 
         return $query->where('trigger', $value);
     }
 
-    protected function scopeWebhookActions(Builder $query): Builder
+    #[Scope]
+    protected function webhookActions(Builder $query): Builder
     {
         return $query->where('action_type', AutomationActionType::WEBHOOK);
     }
 
-    protected function scopeMessageActions(Builder $query): Builder
+    #[Scope]
+    protected function messageActions(Builder $query): Builder
     {
         return $query->where('action_type', AutomationActionType::MESSAGE);
     }
 
-    protected function scopeModelUpdateActions(Builder $query): Builder
+    #[Scope]
+    protected function modelUpdateActions(Builder $query): Builder
     {
         return $query->where('action_type', AutomationActionType::MODEL_UPDATE);
     }

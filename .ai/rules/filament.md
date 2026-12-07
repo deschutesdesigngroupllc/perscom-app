@@ -6,7 +6,9 @@ paths:
 # Filament
 
 ## Heroicon enum for icons; literal navigation groups
-Use the Filament\Support\Icons\Heroicon enum for all icons ($navigationIcon, ->icon(), emptyStateIcon), not 'heroicon-o-*' strings. Set $navigationGroup as a plain string literal (e.g. 'Organization', 'Records') and always set $navigationSort.
+Use the Filament\Support\Icons\Heroicon enum for all icons ($navigationIcon, ->icon(),
+emptyStateIcon), not 'heroicon-o-*' strings. Set $navigationGroup as a plain string literal (e.g.
+'Organization', 'Records') and always set $navigationSort.
 
 ## Title Case labels
 Write field, column, entry, filter, and action labels in Title Case: minor words (of, in, or, to,
