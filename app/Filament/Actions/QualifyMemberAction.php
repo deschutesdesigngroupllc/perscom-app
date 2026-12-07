@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Actions;
 
 use App\Filament\Actions\Concerns\AppliesChangeSets;
+use App\Filament\Actions\Concerns\ResolvesMember;
 use App\Models\QualificationRecord;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -18,6 +19,7 @@ use function sprintf;
 class QualifyMemberAction extends Action
 {
     use AppliesChangeSets;
+    use ResolvesMember;
 
     protected function setUp(): void
     {
@@ -26,13 +28,13 @@ class QualifyMemberAction extends Action
         $this
             ->label('Qualify')
             ->icon(Heroicon::OutlinedStar)
-            ->modalHeading(fn (?Model $record, Component $livewire): string => sprintf('Qualify %s', PromoteMemberAction::resolveMember($record, $livewire)?->name))
+            ->modalHeading(fn (?Model $record, Component $livewire): string => sprintf('Qualify %s', static::resolveMember($record, $livewire)?->name))
             ->modalDescription('Adds a qualification record to their profile. They are notified as usual.')
             ->modalSubmitActionLabel('Add Qualification')
             ->visible(fn (): bool => Gate::check('create', QualificationRecord::class))
             ->schema(QualifyUsersBulkAction::formSchema())
             ->action(function (Action $action, ?Model $record, Component $livewire, array $data): void {
-                $member = PromoteMemberAction::resolveMember($record, $livewire);
+                $member = static::resolveMember($record, $livewire);
 
                 if (! $member instanceof User) {
                     return;

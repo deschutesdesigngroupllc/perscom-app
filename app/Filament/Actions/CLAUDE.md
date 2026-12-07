@@ -48,9 +48,8 @@ A single-member action runs in three contexts: the profile page (the record is t
 of the members table (same), and a relation manager on the profile (the record is the related
 record, or none for a header action, and the member is the owner record). `resolveMember()` returns
 the `User` from whichever applies, or `null`, and the action returns without writing when it is
-`null`. `PromoteMemberAction::resolveMember()` is the copy `QualifyMemberAction` and
-`MemberRecordActions::linkToCreate()` call; `AssignMemberAction` and `AwardMemberAction` carry
-identical copies of their own.
+`null`. It lives in the `Concerns/ResolvesMember` trait that all four dialog actions use, and
+`MemberRecordActions::linkToCreate()` calls it through `PromoteMemberAction::resolveMember()`.
 
 `ArchiveMemberAction` and `DeleteMemberAction` type their closures as `User $record` and do not
 resolve an owner, so they only work where the record is the member itself.

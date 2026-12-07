@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Actions;
 
 use App\Filament\Actions\Concerns\AppliesChangeSets;
+use App\Filament\Actions\Concerns\ResolvesMember;
 use App\Models\Enums\RankRecordType;
 use App\Models\RankRecord;
 use App\Models\User;
@@ -20,6 +21,7 @@ use function sprintf;
 class PromoteMemberAction extends Action
 {
     use AppliesChangeSets;
+    use ResolvesMember;
 
     protected function setUp(): void
     {
@@ -55,16 +57,5 @@ class PromoteMemberAction extends Action
     public static function getDefaultName(): ?string
     {
         return 'promoteMember';
-    }
-
-    public static function resolveMember(?Model $record, Component $livewire): ?User
-    {
-        if ($record instanceof User) {
-            return $record;
-        }
-
-        $owner = method_exists($livewire, 'getOwnerRecord') ? $livewire->getOwnerRecord() : null;
-
-        return $owner instanceof User ? $owner : null;
     }
 }
