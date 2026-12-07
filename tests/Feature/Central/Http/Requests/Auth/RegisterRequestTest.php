@@ -89,6 +89,31 @@ class RegisterRequestTest extends CentralTestCase
         $this->assertFalse($validator->fails(), (string) $validator->errors()->first());
     }
 
+    public function test_an_email_whose_organization_still_exists_is_rejected(): void
+    {
+        config(['services.cloudflare.turnstile.site_key' => null]);
+
+        $tenant = Tenant::factory()->createQuietly(['email' => 'billing@example.test']);
+        Registration::factory()->verified()->createQuietly(['email' => 'founder@example.test', 'tenant_id' => $tenant->getKey()]);
+
+        $payload = $this->payload(['email' => 'founder@example.test']);
+        $validator = Validator::make($payload, (new RegisterRequest)->merge($payload)->rules());
+
+        $this->assertArrayHasKey('email', $validator->errors()->toArray());
+    }
+
+    public function test_an_email_whose_organization_was_deleted_may_sign_up_again(): void
+    {
+        config(['services.cloudflare.turnstile.site_key' => null]);
+
+        Registration::factory()->verified()->createQuietly(['email' => 'founder@example.test', 'tenant_id' => null]);
+
+        $payload = $this->payload(['email' => 'founder@example.test']);
+        $validator = Validator::make($payload, (new RegisterRequest)->merge($payload)->rules());
+
+        $this->assertFalse($validator->fails(), (string) $validator->errors()->first());
+    }
+
     public function test_an_unknown_organization_type_is_rejected(): void
     {
         config(['services.cloudflare.turnstile.site_key' => null]);

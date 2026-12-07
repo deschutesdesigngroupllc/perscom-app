@@ -36,7 +36,14 @@ class RegisterRequest extends FormRequest
                 new SubdomainRule,
             ],
             'organization_type' => ['nullable', Rule::enum(OrganizationType::class)],
-            'email' => ['required', 'string', 'email', 'max:255', Rule::unique(Tenant::class, 'email')],
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'max:255',
+                Rule::unique(Tenant::class, 'email'),
+                Rule::unique(Registration::class, 'email')->whereNotNull('tenant_id'),
+            ],
             'privacy' => ['required', 'boolean'],
         ];
 
@@ -54,6 +61,7 @@ class RegisterRequest extends FormRequest
     {
         return [
             'subdomain.regex' => 'Use lowercase letters, numbers and dashes, starting and ending with a letter or number.',
+            'email.unique' => 'An organization is already registered with this email address.',
             'privacy.required' => 'You must agree to the policies.',
             'token.required' => 'Please complete the CAPTCHA to continue.',
         ];

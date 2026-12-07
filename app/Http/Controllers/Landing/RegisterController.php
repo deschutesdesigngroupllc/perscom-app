@@ -28,12 +28,13 @@ class RegisterController extends Controller
     {
         $registration = Registration::query()->updateOrCreate([
             'email' => $request->validated('email'),
-            'verified_at' => null,
         ], [
             'organization' => $request->validated('organization'),
             'name' => $request->validated('name'),
             'subdomain' => filled($request->validated('subdomain')) ? Str::lower((string) $request->validated('subdomain')) : null,
             'organization_type' => $request->validated('organization_type'),
+            'verified_at' => null,
+            'tenant_id' => null,
         ]);
 
         $registration->notify(new RegistrationVerificationRequired($registration));
