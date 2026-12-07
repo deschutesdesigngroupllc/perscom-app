@@ -18,7 +18,6 @@ use App\Settings\DashboardSettings;
 use App\Settings\OnboardingSettings;
 use App\Settings\OrganizationSettings;
 use BezhanSalleh\FilamentShield\Support\Utils;
-use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -223,6 +222,10 @@ class SetupTenantAccount
         ]);
     }
 
+    /**
+     * Seed the widget pages. Icons are stored as full Blade Icons names, since
+     * Eloquent would save a Heroicon enum as its bare value.
+     */
     protected function createPages(): void
     {
         $pages = [
@@ -231,7 +234,7 @@ class SetupTenantAccount
                 'description' => 'This is a custom page that has been built to display awards using the PERSCOM widgets.',
                 'slug' => 'awards',
                 'hidden' => false,
-                'icon' => Heroicon::OutlinedTrophy,
+                'icon' => 'heroicon-o-trophy',
                 'content' => <<<'HTML_WRAP'
                 <!-- This HTML uses Alpine.js to dynamically build the widget -->
                 <div x-data="{
@@ -259,7 +262,7 @@ class SetupTenantAccount
                 'description' => 'This is a custom page that has been built to display positions using the PERSCOM widgets.',
                 'slug' => 'positions',
                 'hidden' => false,
-                'icon' => Heroicon::OutlinedIdentification,
+                'icon' => 'heroicon-o-identification',
                 'content' => <<<'HTML_WRAP'
                 <!-- This HTML uses Alpine.js to dynamically build the widget -->
                 <div x-data="{
@@ -287,7 +290,7 @@ class SetupTenantAccount
                 'description' => 'This is a custom page that has been built to display qualifications using the PERSCOM widgets.',
                 'slug' => 'qualifications',
                 'hidden' => false,
-                'icon' => Heroicon::OutlinedStar,
+                'icon' => 'heroicon-o-star',
                 'content' => <<<'HTML_WRAP'
                 <!-- This HTML uses Alpine.js to dynamically build the widget -->
                 <div x-data="{
@@ -315,7 +318,7 @@ class SetupTenantAccount
                 'description' => 'This is a custom page that has been built to display ranks using the PERSCOM widgets.',
                 'slug' => 'ranks',
                 'hidden' => false,
-                'icon' => Heroicon::OutlinedChevronDoubleUp,
+                'icon' => 'heroicon-o-chevron-double-up',
                 'content' => <<<'HTML_WRAP'
                 <!-- This HTML uses Alpine.js to dynamically build the widget -->
                 <div x-data="{
@@ -343,7 +346,7 @@ class SetupTenantAccount
                 'description' => 'This is a custom page that has been built to display specialties using the PERSCOM widgets.',
                 'slug' => 'specialties',
                 'hidden' => false,
-                'icon' => Heroicon::OutlinedBriefcase,
+                'icon' => 'heroicon-o-briefcase',
                 'content' => <<<'HTML_WRAP'
                 <!-- This HTML uses Alpine.js to dynamically build the widget -->
                 <div x-data="{
