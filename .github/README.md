@@ -168,3 +168,7 @@ Adds custom report building capabilities with scheduling and exports.
 ## Contributing
 
 Please see [here](../.github/CONTRIBUTING.md) for more details about contributing.
+
+## License
+
+PERSCOM is licensed under the O'Saasy License: you may use, modify, and self-host it, but you may not offer it to third parties as a competing hosted or SaaS product. See [LICENSE.md](../LICENSE.md).
