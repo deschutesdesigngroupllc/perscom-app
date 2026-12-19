@@ -1,7 +1,7 @@
 {
   "name": "deschutesdesigngroupllc/perscom-app",
   "description": "Personnel management made easy for high-performing, results-driven organizations.",
-  "license": "MIT",
+  "license": "proprietary",
   "type": "project",
   "keywords": [
     "laravel",
