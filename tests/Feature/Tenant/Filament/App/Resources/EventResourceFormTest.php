@@ -20,6 +20,31 @@ use Tests\Feature\Tenant\TenantTestCase;
 
 class EventResourceFormTest extends TenantTestCase
 {
+    public function test_query_prefilled_event_fields_survive_another_field_change(): void
+    {
+        $this->actingAsSuperAdmin();
+        $calendar = Calendar::factory()->createQuietly();
+
+        Livewire::withQueryParams([
+            'name' => 'Range Day',
+            'calendar_id' => $calendar->getKey(),
+            'starts' => '2026-06-10 23:00:00',
+            'ends' => '2026-06-11 01:00:00',
+            'all_day' => 0,
+        ])
+            ->test(CreateEvent::class)
+            ->assertSchemaStateSet([
+                'name' => 'Range Day',
+                'calendar_id' => $calendar->getKey(),
+            ])
+            ->fillForm(['location' => 'Training Area 4'])
+            ->assertSchemaStateSet([
+                'name' => 'Range Day',
+                'calendar_id' => $calendar->getKey(),
+                'location' => 'Training Area 4',
+            ]);
+    }
+
     public function test_it_creates_an_event(): void
     {
         $user = $this->actingAsSuperAdmin();
