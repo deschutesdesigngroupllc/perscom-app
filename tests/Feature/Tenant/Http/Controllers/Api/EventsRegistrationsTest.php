@@ -5,26 +5,29 @@ declare(strict_types=1);
 namespace Tests\Feature\Tenant\Http\Controllers\Api;
 
 use App\Models\Enums\EventRegistrationStatus;
-use App\Models\Enums\ScheduleEndType;
-use App\Models\Enums\ScheduleFrequency;
-use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Models\EventRegistration;
-use App\Models\Schedule;
 use App\Models\User;
 use App\Services\EventOccurrenceService;
 use App\Services\EventRegistrationService;
 use Illuminate\Support\Facades\Date;
+use Tests\Traits\MakesRegistrationEvents;
 
 use function sprintf;
 
 class EventsRegistrationsTest extends ApiTestCase
 {
+    use MakesRegistrationEvents;
+
     public function test_can_list_registrations_for_an_event(): void
     {
         $event = $this->makeOneTimeEvent();
         $user = User::factory()->createQuietly();
-        EventRegistrationService::respond(EventOccurrenceService::nearest($event), $user, EventRegistrationStatus::GOING);
+        EventRegistrationService::respond(
+            EventOccurrenceService::nearest($event),
+            $user,
+            EventRegistrationStatus::GOING,
+        );
 
         $this->withToken($this->apiKey(['view:event', 'view:eventregistration']))
             ->getJson(sprintf('/events/%s/registrations', $event->getKey()))
@@ -39,7 +42,11 @@ class EventsRegistrationsTest extends ApiTestCase
     {
         $event = $this->makeOneTimeEvent();
         $user = User::factory()->createQuietly();
-        EventRegistrationService::respond(EventOccurrenceService::nearest($event), $user, EventRegistrationStatus::TENTATIVE);
+        EventRegistrationService::respond(
+            EventOccurrenceService::nearest($event),
+            $user,
+            EventRegistrationStatus::TENTATIVE,
+        );
 
         $this->withToken($this->apiKey(['view:event']))
             ->getJson(sprintf('/events/%s?include=event_registrations.user', $event->getKey()))
@@ -62,12 +69,21 @@ class EventsRegistrationsTest extends ApiTestCase
         EventRegistrationService::respond($first, $overrideUser, EventRegistrationStatus::GOING, wholeSeries: true);
         EventRegistrationService::respond($second, $overrideUser, EventRegistrationStatus::NOT_GOING);
 
-        $this->withToken($this->apiKey(['view:event', 'view:eventregistration']))
-            ->getJson(sprintf('/events/%s/registrations?occurrence=%s', $event->getKey(), $second->starts->getTimestamp()))
+        $response = $this->withToken($this->apiKey(['view:event', 'view:eventregistration']))
+            ->getJson(sprintf(
+                '/events/%s/registrations?occurrence=%s',
+                $event->getKey(),
+                $second->starts->getTimestamp(),
+            ))
             ->assertSuccessful()
-            ->assertJsonCount(2, 'data')
-            ->assertJsonFragment(['user_id' => $seriesUser->getKey(), 'status' => EventRegistrationStatus::GOING->value, 'event_occurrence_id' => null])
-            ->assertJsonFragment(['user_id' => $overrideUser->getKey(), 'status' => EventRegistrationStatus::NOT_GOING->value]);
+            ->assertJsonCount(2, 'data');
+
+        $rows = collect($response->json('data'))->keyBy('user_id');
+
+        $this->assertSame(EventRegistrationStatus::GOING->value, $rows[$seriesUser->getKey()]['status']);
+        $this->assertNull($rows[$seriesUser->getKey()]['event_occurrence_id']);
+        $this->assertSame(EventRegistrationStatus::NOT_GOING->value, $rows[$overrideUser->getKey()]['status']);
+        $this->assertNotNull($rows[$overrideUser->getKey()]['event_occurrence_id']);
     }
 
     public function test_can_create_an_rsvp_for_a_member(): void
@@ -97,7 +113,11 @@ class EventsRegistrationsTest extends ApiTestCase
     {
         $event = $this->makeOneTimeEvent();
         $user = User::factory()->createQuietly();
-        $registration = EventRegistrationService::respond(EventOccurrenceService::nearest($event), $user, EventRegistrationStatus::GOING);
+        $registration = EventRegistrationService::respond(
+            EventOccurrenceService::nearest($event),
+            $user,
+            EventRegistrationStatus::GOING,
+        );
 
         $this->withToken($this->apiKey(['update:eventregistration']))
             ->patchJson(sprintf('/events/%s/registrations/%s', $event->getKey(), $registration->getKey()), [
@@ -109,11 +129,42 @@ class EventsRegistrationsTest extends ApiTestCase
         $this->assertSame(EventRegistrationStatus::NOT_GOING, $registration->fresh()->status);
     }
 
+    public function test_updating_a_series_rsvp_keeps_the_series_row(): void
+    {
+        $this->travelTo(Date::parse('2026-06-01 12:00:00'));
+        $event = $this->makeWeeklyEvent(Date::parse('2026-06-04 20:00:00'));
+        $user = User::factory()->createQuietly();
+        $first = EventOccurrenceService::find($event, Date::parse('2026-06-04 20:00:00'));
+        $registration = EventRegistrationService::respond(
+            $first,
+            $user,
+            EventRegistrationStatus::GOING,
+            wholeSeries: true,
+        );
+
+        $this->withToken($this->apiKey(['update:eventregistration']))
+            ->patchJson(sprintf('/events/%s/registrations/%s', $event->getKey(), $registration->getKey()), [
+                'status' => EventRegistrationStatus::NOT_GOING->value,
+            ])
+            ->assertSuccessful()
+            ->assertJsonPath('data.id', $registration->getKey())
+            ->assertJsonPath('data.status', EventRegistrationStatus::NOT_GOING->value)
+            ->assertJsonPath('data.event_occurrence_id', null);
+
+        $this->assertSame(1, EventRegistration::query()->where('event_id', $event->getKey())->count());
+        $this->assertSame(EventRegistrationStatus::NOT_GOING, $registration->fresh()->status);
+        $this->assertNull($registration->fresh()->event_occurrence_id);
+    }
+
     public function test_can_delete_an_rsvp(): void
     {
         $event = $this->makeOneTimeEvent();
         $user = User::factory()->createQuietly();
-        $registration = EventRegistrationService::respond(EventOccurrenceService::nearest($event), $user, EventRegistrationStatus::GOING);
+        $registration = EventRegistrationService::respond(
+            EventOccurrenceService::nearest($event),
+            $user,
+            EventRegistrationStatus::GOING,
+        );
 
         $this->withToken($this->apiKey(['delete:eventregistration']))
             ->deleteJson(sprintf('/events/%s/registrations/%s', $event->getKey(), $registration->getKey()))
@@ -138,17 +189,23 @@ class EventsRegistrationsTest extends ApiTestCase
             ->assertCreated()
             ->assertJsonPath('data.status', EventRegistrationStatus::TENTATIVE->value);
 
-        $registration = EventRegistration::query()->where('event_id', $event->getKey())->where('user_id', $user->getKey())->sole();
+        $registration = EventRegistration::query()
+            ->where('event_id', $event->getKey())
+            ->where('user_id', $user->getKey())
+            ->sole();
         $this->assertNotNull($registration->event_occurrence_id);
         $this->assertSame(
             EventRegistrationStatus::TENTATIVE,
-            EventRegistrationService::responseFor(EventOccurrenceService::find($event->refresh(), $occurrence->starts), $user),
+            EventRegistrationService::responseFor(
+                EventOccurrenceService::find($event->refresh(), $occurrence->starts),
+                $user,
+            ),
         );
     }
 
     public function test_store_is_refused_when_registration_is_closed(): void
     {
-        $event = $this->makeOneTimeEvent(['registration_enabled' => false]);
+        $event = $this->makeOneTimeEvent(attributes: ['registration_enabled' => false]);
         $user = User::factory()->createQuietly();
 
         $this->withToken($this->apiKey(['create:eventregistration']))
@@ -167,7 +224,7 @@ class EventsRegistrationsTest extends ApiTestCase
 
     public function test_store_is_refused_when_the_deadline_has_passed(): void
     {
-        $event = $this->makeOneTimeEvent(['registration_deadline' => now()->subHour()]);
+        $event = $this->makeOneTimeEvent(attributes: ['registration_deadline' => now()->subHour()]);
         $user = User::factory()->createQuietly();
 
         $this->withToken($this->apiKey(['create:eventregistration']))
@@ -212,6 +269,55 @@ class EventsRegistrationsTest extends ApiTestCase
             ->assertJsonValidationErrors('status', 'error.errors');
     }
 
+    public function test_store_and_update_are_refused_after_attendance_is_recorded(): void
+    {
+        $event = $this->makeOneTimeEvent();
+        $user = User::factory()->createQuietly();
+        $registration = EventRegistration::factory()->createQuietly([
+            'event_id' => $event->getKey(),
+            'user_id' => $user->getKey(),
+            'status' => EventRegistrationStatus::ATTENDED,
+            'checked_in_at' => now(),
+        ]);
+
+        $this->withToken($this->apiKey(['create:eventregistration', 'update:eventregistration']))
+            ->postJson(sprintf('/events/%s/registrations', $event->getKey()), [
+                'user_id' => $user->getKey(),
+                'status' => EventRegistrationStatus::GOING->value,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.message', 'Attendance has already been recorded for this registration.');
+
+        $this->withToken($this->apiKey(['update:eventregistration']))
+            ->patchJson(sprintf('/events/%s/registrations/%s', $event->getKey(), $registration->getKey()), [
+                'status' => EventRegistrationStatus::GOING->value,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.message', 'Attendance has already been recorded for this registration.');
+
+        $this->assertSame(EventRegistrationStatus::ATTENDED, $registration->fresh()->status);
+    }
+
+    public function test_invalid_occurrence_is_rejected(): void
+    {
+        $event = $this->makeOneTimeEvent();
+        $user = User::factory()->createQuietly();
+
+        $this->withToken($this->apiKey(['view:event', 'view:eventregistration']))
+            ->getJson(sprintf('/events/%s/registrations?occurrence=not-a-date', $event->getKey()))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('occurrence', 'error.errors');
+
+        $this->withToken($this->apiKey(['create:eventregistration']))
+            ->postJson(sprintf('/events/%s/registrations', $event->getKey()), [
+                'user_id' => $user->getKey(),
+                'status' => EventRegistrationStatus::GOING->value,
+                'occurrence' => ['not-a-date'],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('occurrence', 'error.errors');
+    }
+
     public function test_cannot_list_registrations_without_the_registration_scope(): void
     {
         $event = $this->makeOneTimeEvent();
@@ -238,7 +344,7 @@ class EventsRegistrationsTest extends ApiTestCase
     {
         $event = $this->makeOneTimeEvent();
         $user = User::factory()->createQuietly();
-        EventRegistration::query()->create([
+        EventRegistration::factory()->createQuietly([
             'event_id' => $event->getKey(),
             'user_id' => $user->getKey(),
             'status' => EventRegistrationStatus::ATTENDED,
@@ -252,43 +358,5 @@ class EventsRegistrationsTest extends ApiTestCase
             ->assertJsonPath('data.0.user.id', $user->getKey());
 
         $this->assertNotNull($response->json('data.0.checked_in_at'));
-    }
-
-    /**
-     * @param  array<string, mixed>  $attributes
-     */
-    private function makeOneTimeEvent(array $attributes = []): Event
-    {
-        $starts = now()->addDay();
-
-        return Event::factory()->createQuietly([
-            'all_day' => false,
-            'starts' => $starts,
-            'ends' => $starts->copy()->addHour(),
-            'registration_enabled' => true,
-            'registration_deadline' => null,
-            ...$attributes,
-        ]);
-    }
-
-    private function makeWeeklyEvent(mixed $start): Event
-    {
-        $event = Event::factory()->createQuietly([
-            'all_day' => false,
-            'repeats' => true,
-            'starts' => $start,
-            'ends' => $start->copy()->addHour(),
-            'registration_enabled' => true,
-            'registration_deadline' => null,
-        ]);
-        Schedule::factory()->for($event, 'repeatable')->createQuietly([
-            'start' => $start,
-            'duration' => 1,
-            'frequency' => ScheduleFrequency::WEEKLY,
-            'interval' => 1,
-            'end_type' => ScheduleEndType::NEVER,
-        ]);
-
-        return $event->refresh();
     }
 }

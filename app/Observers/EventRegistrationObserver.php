@@ -70,8 +70,10 @@ class EventRegistrationObserver
      */
     protected function dispatchWebhook(WebhookEvent $event, EventRegistration $registration): void
     {
-        Webhook::query()->whereJsonContains('events', [$event->value])->each(function (Webhook $webhook) use ($registration, $event): void {
-            WebhookService::dispatch($webhook, $event->value, $registration);
-        });
+        Webhook::query()
+            ->whereJsonContains('events', [$event->value])
+            ->each(function (Webhook $webhook) use ($registration, $event): void {
+                WebhookService::dispatch($webhook, $event->value, $registration);
+            });
     }
 }

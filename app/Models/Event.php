@@ -211,9 +211,6 @@ class Event extends Model implements HasLabel
         return $this->hasMany(EventRegistration::class)->whereNotNull('event_occurrence_id');
     }
 
-    /**
-     * Every registration row for the event, both series-wide and per occurrence.
-     */
     public function eventRegistrations(): HasMany
     {
         return $this->hasMany(EventRegistration::class);

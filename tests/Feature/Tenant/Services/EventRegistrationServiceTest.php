@@ -7,21 +7,20 @@ namespace Tests\Feature\Tenant\Services;
 use App\Data\Events\OccurrenceData;
 use App\Exceptions\EventRegistrationException;
 use App\Models\Enums\EventRegistrationStatus;
-use App\Models\Enums\ScheduleEndType;
-use App\Models\Enums\ScheduleFrequency;
-use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Models\EventRegistration;
-use App\Models\Schedule;
 use App\Models\User;
 use App\Services\EventOccurrenceService;
 use App\Services\EventRegistrationService;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Date;
 use Tests\Feature\Tenant\TenantTestCase;
+use Tests\Traits\MakesRegistrationEvents;
 
 class EventRegistrationServiceTest extends TenantTestCase
 {
+    use MakesRegistrationEvents;
+
     public function test_responding_to_a_one_time_event_is_series_wide(): void
     {
         $event = $this->makeOneTimeEvent(now()->addDay());
@@ -57,7 +56,12 @@ class EventRegistrationServiceTest extends TenantTestCase
         $past = EventOccurrenceService::persist(EventOccurrenceService::find($event, Date::parse('2026-06-11 20:00:00')));
         $upcoming = EventOccurrenceService::find($event, Date::parse('2026-06-18 20:00:00'));
 
-        EventRegistration::query()->create(['event_id' => $event->getKey(), 'user_id' => $user->getKey(), 'event_occurrence_id' => $past->getKey(), 'status' => EventRegistrationStatus::ATTENDED]);
+        EventRegistration::factory()->createQuietly([
+            'event_id' => $event->getKey(),
+            'user_id' => $user->getKey(),
+            'event_occurrence_id' => $past->getKey(),
+            'status' => EventRegistrationStatus::ATTENDED,
+        ]);
         EventRegistrationService::respond($upcoming, $user, EventRegistrationStatus::NOT_GOING);
         EventRegistrationService::respond($upcoming, $user, EventRegistrationStatus::GOING, wholeSeries: true);
 
@@ -87,7 +91,11 @@ class EventRegistrationServiceTest extends TenantTestCase
     {
         $event = $this->makeOneTimeEvent(now()->addDay());
         $user = User::factory()->createQuietly();
-        $registration = EventRegistrationService::respond(EventOccurrenceService::nearest($event), $user, EventRegistrationStatus::GOING);
+        $registration = EventRegistrationService::respond(
+            EventOccurrenceService::nearest($event),
+            $user,
+            EventRegistrationStatus::GOING,
+        );
 
         EventRegistrationService::withdraw($registration);
 
@@ -98,7 +106,7 @@ class EventRegistrationServiceTest extends TenantTestCase
     {
         $event = $this->makeOneTimeEvent(now()->addDay());
         $user = User::factory()->createQuietly();
-        $registration = EventRegistration::query()->create([
+        $registration = EventRegistration::factory()->createQuietly([
             'event_id' => $event->getKey(),
             'user_id' => $user->getKey(),
             'status' => EventRegistrationStatus::ATTENDED,
@@ -107,6 +115,26 @@ class EventRegistrationServiceTest extends TenantTestCase
         $this->expectException(EventRegistrationException::class);
 
         EventRegistrationService::withdraw($registration);
+    }
+
+    public function test_responding_is_refused_after_attendance_is_recorded(): void
+    {
+        $event = $this->makeOneTimeEvent(now()->addDay());
+        $user = User::factory()->createQuietly();
+        EventRegistration::factory()->createQuietly([
+            'event_id' => $event->getKey(),
+            'user_id' => $user->getKey(),
+            'status' => EventRegistrationStatus::ATTENDED,
+            'checked_in_at' => now(),
+        ]);
+
+        $this->expectException(EventRegistrationException::class);
+
+        EventRegistrationService::respond(
+            EventOccurrenceService::nearest($event),
+            $user,
+            EventRegistrationStatus::GOING,
+        );
     }
 
     public function test_only_member_responses_are_accepted(): void
@@ -151,35 +179,15 @@ class EventRegistrationServiceTest extends TenantTestCase
             EventRegistrationService::respond($occurrence, $user, EventRegistrationStatus::GOING);
             $this->fail('The response should have been refused.');
         } catch (EventRegistrationException) {
-            $this->assertDatabaseMissing('events_registrations', ['event_id' => $occurrence->event->getKey(), 'user_id' => $user->getKey()]);
+            $this->assertDatabaseMissing('events_registrations', [
+                'event_id' => $occurrence->event->getKey(),
+                'user_id' => $user->getKey(),
+            ]);
         }
     }
 
     private function fresh(OccurrenceData $occurrence): OccurrenceData
     {
         return EventOccurrenceService::find($occurrence->event, $occurrence->starts);
-    }
-
-    /**
-     * @param  array<string, mixed>  $attributes
-     */
-    private function makeOneTimeEvent(mixed $starts, array $attributes = []): Event
-    {
-        return Event::factory()->createQuietly([
-            'all_day' => false,
-            'starts' => $starts,
-            'ends' => $starts->copy()->addHour(),
-            'registration_enabled' => true,
-            'registration_deadline' => null,
-            ...$attributes,
-        ]);
-    }
-
-    private function makeWeeklyEvent(mixed $start): Event
-    {
-        $event = Event::factory()->createQuietly(['all_day' => false, 'repeats' => true, 'starts' => $start, 'ends' => $start->copy()->addHour(), 'registration_enabled' => true, 'registration_deadline' => null]);
-        Schedule::factory()->for($event, 'repeatable')->createQuietly(['start' => $start, 'duration' => 1, 'frequency' => ScheduleFrequency::WEEKLY, 'interval' => 1, 'end_type' => ScheduleEndType::NEVER]);
-
-        return $event->refresh();
     }
 }

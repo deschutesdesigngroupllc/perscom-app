@@ -52,6 +52,10 @@ class EventRegistrationService
                 'event_occurrence_id' => $seriesWide ? null : EventOccurrenceService::registrationOccurrenceId($occurrence),
             ]);
 
+            if ($registration->exists && $registration->isAttendanceStatus()) {
+                throw EventRegistrationException::attendanceRecorded();
+            }
+
             $registration->fill(['status' => $status])->save();
 
             if ($seriesWide && $event->repeats) {

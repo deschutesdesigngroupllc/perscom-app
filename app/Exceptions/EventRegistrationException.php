@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Exceptions;
 
 use Exception;
+use Illuminate\Contracts\Debug\ShouldntReport;
 
-class EventRegistrationException extends Exception
+class EventRegistrationException extends Exception implements ShouldntReport
 {
     public int $status = 422;
 
