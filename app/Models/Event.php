@@ -69,6 +69,8 @@ use function call_user_func;
  * @property-read int|null $images_count
  * @property-read string $label
  * @property-read CarbonInterval|null $length
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, EventRegistration> $eventRegistrations
+ * @property-read int|null $event_registrations_count
  * @property-read \Illuminate\Database\Eloquent\Collection<int, EventRegistration> $occurrenceRegistrations
  * @property-read int|null $occurrence_registrations_count
  * @property-read \Illuminate\Database\Eloquent\Collection<int, EventOccurrence> $occurrences
@@ -207,6 +209,19 @@ class Event extends Model implements HasLabel
     public function occurrenceRegistrations(): HasMany
     {
         return $this->hasMany(EventRegistration::class)->whereNotNull('event_occurrence_id');
+    }
+
+    /**
+     * Every registration row for the event, both series-wide and per occurrence.
+     */
+    public function eventRegistrations(): HasMany
+    {
+        return $this->hasMany(EventRegistration::class);
+    }
+
+    public function event_registrations(): HasMany
+    {
+        return $this->eventRegistrations();
     }
 
     public function occurrences(): HasMany

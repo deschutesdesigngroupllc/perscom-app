@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Data\Events\OccurrenceData;
 use App\Exceptions\EventRegistrationException;
 use App\Models\Enums\EventRegistrationStatus;
+use App\Models\EventOccurrence;
 use App\Models\EventRegistration;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -65,6 +66,36 @@ class EventRegistrationService
 
             return $registration;
         });
+    }
+
+    /**
+     * Remove a member's RSVP.
+     *
+     * Attendance records stay in place. The same window rules as respond() apply.
+     *
+     * @throws EventRegistrationException
+     */
+    public static function withdraw(EventRegistration $registration): void
+    {
+        if ($registration->isAttendanceStatus()) {
+            throw EventRegistrationException::attendanceRecorded();
+        }
+
+        $event = $registration->event;
+        $registration->loadMissing('occurrence');
+        $occurrence = $registration->occurrence instanceof EventOccurrence
+            ? EventOccurrenceService::find($event, $registration->occurrence->starts)
+            : EventOccurrenceService::nearest($event);
+
+        if (! $occurrence instanceof OccurrenceData) {
+            throw EventRegistrationException::ended();
+        }
+
+        if (($reason = static::closedReason($occurrence)) instanceof EventRegistrationException) {
+            throw $reason;
+        }
+
+        $registration->delete();
     }
 
     /**

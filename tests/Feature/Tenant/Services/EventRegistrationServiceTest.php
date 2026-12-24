@@ -83,6 +83,32 @@ class EventRegistrationServiceTest extends TenantTestCase
         $this->assertRefused(EventOccurrenceService::find($event, Date::parse('2026-06-04 20:00:00')), User::factory()->createQuietly());
     }
 
+    public function test_withdrawing_an_rsvp_removes_the_registration(): void
+    {
+        $event = $this->makeOneTimeEvent(now()->addDay());
+        $user = User::factory()->createQuietly();
+        $registration = EventRegistrationService::respond(EventOccurrenceService::nearest($event), $user, EventRegistrationStatus::GOING);
+
+        EventRegistrationService::withdraw($registration);
+
+        $this->assertDatabaseMissing('events_registrations', ['id' => $registration->getKey()]);
+    }
+
+    public function test_withdrawing_is_refused_after_attendance_is_recorded(): void
+    {
+        $event = $this->makeOneTimeEvent(now()->addDay());
+        $user = User::factory()->createQuietly();
+        $registration = EventRegistration::query()->create([
+            'event_id' => $event->getKey(),
+            'user_id' => $user->getKey(),
+            'status' => EventRegistrationStatus::ATTENDED,
+        ]);
+
+        $this->expectException(EventRegistrationException::class);
+
+        EventRegistrationService::withdraw($registration);
+    }
+
     public function test_only_member_responses_are_accepted(): void
     {
         $this->expectException(EventRegistrationException::class);
