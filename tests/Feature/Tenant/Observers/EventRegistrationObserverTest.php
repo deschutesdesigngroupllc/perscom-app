@@ -54,6 +54,37 @@ class EventRegistrationObserverTest extends TenantTestCase
         EventDispatcher::assertNotDispatched(RecordUpdated::class);
     }
 
+    public function test_created_rsvp_sends_created_webhook(): void
+    {
+        Queue::fake();
+
+        Webhook::factory()->state([
+            'events' => [WebhookEvent::EVENT_REGISTRATION_CREATED],
+        ])->create();
+
+        $event = Event::factory()->createQuietly(['registration_enabled' => true]);
+        $user = User::factory()->createQuietly();
+
+        $event->registrations()->attach($user->getKey(), ['status' => EventRegistrationStatus::GOING]);
+
+        Queue::assertPushed(CallWebhookJob::class);
+    }
+
+    public function test_updated_rsvp_sends_updated_webhook(): void
+    {
+        Queue::fake();
+
+        Webhook::factory()->state([
+            'events' => [WebhookEvent::EVENT_REGISTRATION_UPDATED],
+        ])->create();
+
+        [$event, $user] = $this->registeredUser();
+
+        $event->registrations()->updateExistingPivot($user->getKey(), ['status' => EventRegistrationStatus::TENTATIVE]);
+
+        Queue::assertPushed(CallWebhookJob::class);
+    }
+
     public function test_attended_status_sends_webhook(): void
     {
         Queue::fake();

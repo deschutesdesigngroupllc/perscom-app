@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\Credentials\CredentialsController;
 use App\Http\Controllers\Api\Documents\DocumentsController;
 use App\Http\Controllers\Api\Events\EventsController;
 use App\Http\Controllers\Api\Events\EventsImageController;
+use App\Http\Controllers\Api\Events\EventsRegistrationsController;
 use App\Http\Controllers\Api\Forms\FormsController;
 use App\Http\Controllers\Api\Forms\FormsFieldsController;
 use App\Http\Controllers\Api\Forms\FormsSubmissionsController;
@@ -152,6 +153,8 @@ Route::group([
 
         Orion::resource('events', EventsController::class);
         Orion::hasManyResource('events', 'image', EventsImageController::class);
+        Orion::hasManyResource('events', 'registrations', EventsRegistrationsController::class)
+            ->only(['index', 'search', 'store', 'show', 'update', 'destroy']);
         Orion::belongsToManyResource('groups', 'units', GroupsUnitsController::class);
 
         Orion::resource('forms', FormsController::class);

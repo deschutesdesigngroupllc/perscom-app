@@ -19,16 +19,27 @@ class EventRegistrationObserver
 
     public function created(EventRegistration $registration): void
     {
+        $this->dispatchWebhook(WebhookEvent::EVENT_REGISTRATION_CREATED, $registration);
+
         $this->handleAttendance($registration, created: true);
     }
 
     public function updated(EventRegistration $registration): void
     {
+        if ($registration->wasChanged('status') || $registration->wasChanged('checked_in_at')) {
+            $this->dispatchWebhook(WebhookEvent::EVENT_REGISTRATION_UPDATED, $registration);
+        }
+
         if (! $registration->wasChanged('status')) {
             return;
         }
 
         $this->handleAttendance($registration, created: false);
+    }
+
+    public function deleted(EventRegistration $registration): void
+    {
+        $this->dispatchWebhook(WebhookEvent::EVENT_REGISTRATION_DELETED, $registration);
     }
 
     protected function handleAttendance(EventRegistration $registration, bool $created): void
@@ -43,9 +54,7 @@ class EventRegistrationObserver
             return;
         }
 
-        Webhook::query()->whereJsonContains('events', [$webhookEvent->value])->each(function (Webhook $webhook) use ($registration, $webhookEvent): void {
-            WebhookService::dispatch($webhook, $webhookEvent->value, $registration);
-        });
+        $this->dispatchWebhook($webhookEvent, $registration);
 
         if ($created) {
             $this->dispatchAutomationCreated($registration, $trigger);
@@ -54,5 +63,17 @@ class EventRegistrationObserver
         }
 
         EventAttendanceService::createTrainingRecord($registration);
+    }
+
+    /**
+     * Fan the registration out to every webhook subscribed to the event.
+     */
+    protected function dispatchWebhook(WebhookEvent $event, EventRegistration $registration): void
+    {
+        Webhook::query()
+            ->whereJsonContains('events', [$event->value])
+            ->each(function (Webhook $webhook) use ($registration, $event): void {
+                WebhookService::dispatch($webhook, $event->value, $registration);
+            });
     }
 }
