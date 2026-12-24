@@ -89,6 +89,21 @@ class EventOccurrenceService
     }
 
     /**
+     * The occurrence happening now or the next one that has not ended.
+     *
+     * Discord RSVP uses this window. When every nearby date has ended, the closest
+     * occurrence is returned so callers can still report that the event has ended.
+     */
+    public static function currentOrNext(Event $event): ?OccurrenceData
+    {
+        $occurrence = static::around($event, now(), 1, 1)
+            ->reject(fn (OccurrenceData $occurrence): bool => $occurrence->hasEnded())
+            ->first();
+
+        return $occurrence instanceof OccurrenceData ? $occurrence : static::nearest($event);
+    }
+
+    /**
      * The occurrences surrounding the given time: up to $before occurrences starting at or before
      * it followed by up to $after starting after it. One-time events return their only occurrence.
      *

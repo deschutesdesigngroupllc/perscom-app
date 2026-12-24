@@ -89,7 +89,7 @@ class EventRegistrationService
         $registration->loadMissing('occurrence');
         $occurrence = $registration->occurrence instanceof EventOccurrence
             ? EventOccurrenceService::find($event, $registration->occurrence->starts)
-            : EventOccurrenceService::nearest($event);
+            : EventOccurrenceService::currentOrNext($event);
 
         if (! $occurrence instanceof OccurrenceData) {
             throw EventRegistrationException::ended();

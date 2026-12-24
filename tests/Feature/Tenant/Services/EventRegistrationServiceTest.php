@@ -102,6 +102,25 @@ class EventRegistrationServiceTest extends TenantTestCase
         $this->assertDatabaseMissing('events_registrations', ['id' => $registration->getKey()]);
     }
 
+    public function test_withdrawing_a_series_rsvp_uses_the_next_unfinished_date(): void
+    {
+        $this->travelTo(Date::parse('2026-06-01 12:00:00'));
+        $event = $this->makeWeeklyEvent(Date::parse('2026-06-04 20:00:00'));
+        $user = User::factory()->createQuietly();
+        $registration = EventRegistrationService::respond(
+            EventOccurrenceService::find($event, Date::parse('2026-06-04 20:00:00')),
+            $user,
+            EventRegistrationStatus::GOING,
+            wholeSeries: true,
+        );
+
+        $this->travelTo(Date::parse('2026-06-05 09:00:00'));
+
+        EventRegistrationService::withdraw($registration->fresh());
+
+        $this->assertDatabaseMissing('events_registrations', ['id' => $registration->getKey()]);
+    }
+
     public function test_withdrawing_is_refused_after_attendance_is_recorded(): void
     {
         $event = $this->makeOneTimeEvent(now()->addDay());

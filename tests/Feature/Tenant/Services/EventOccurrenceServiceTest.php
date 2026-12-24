@@ -79,6 +79,21 @@ class EventOccurrenceServiceTest extends TenantTestCase
         $this->assertSame('2026-06-11 20:00', $occurrence?->starts->format('Y-m-d H:i'));
     }
 
+    public function test_current_or_next_skips_an_occurrence_that_has_ended(): void
+    {
+        $this->travelTo(Date::parse('2026-06-05 09:00:00'));
+        $event = $this->makeWeeklyEvent(Date::parse('2026-06-04 20:00:00'));
+
+        $this->assertSame(
+            '2026-06-04 20:00',
+            EventOccurrenceService::nearest($event)?->starts->format('Y-m-d H:i'),
+        );
+        $this->assertSame(
+            '2026-06-11 20:00',
+            EventOccurrenceService::currentOrNext($event)?->starts->format('Y-m-d H:i'),
+        );
+    }
+
     public function test_nearest_picks_the_closest_occurrence_between_two(): void
     {
         $event = $this->makeWeeklyEvent(Date::parse('2026-06-04 20:00:00'), ['duration' => 2]);

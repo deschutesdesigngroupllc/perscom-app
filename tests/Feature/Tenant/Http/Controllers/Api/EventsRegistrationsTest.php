@@ -56,6 +56,25 @@ class EventsRegistrationsTest extends ApiTestCase
             ->assertJsonPath('data.event_registrations.0.user.id', $user->getKey());
     }
 
+    public function test_lists_every_registration_row_when_occurrence_is_omitted(): void
+    {
+        $this->travelTo(Date::parse('2026-06-01 12:00:00'));
+        $event = $this->makeWeeklyEvent(Date::parse('2026-06-04 20:00:00'));
+        $seriesUser = User::factory()->createQuietly();
+        $overrideUser = User::factory()->createQuietly();
+        $first = EventOccurrenceService::find($event, Date::parse('2026-06-04 20:00:00'));
+        $second = EventOccurrenceService::find($event, Date::parse('2026-06-11 20:00:00'));
+
+        EventRegistrationService::respond($first, $seriesUser, EventRegistrationStatus::GOING, wholeSeries: true);
+        EventRegistrationService::respond($first, $overrideUser, EventRegistrationStatus::GOING, wholeSeries: true);
+        EventRegistrationService::respond($second, $overrideUser, EventRegistrationStatus::NOT_GOING);
+
+        $this->withToken($this->apiKey(['view:event', 'view:eventregistration']))
+            ->getJson(sprintf('/events/%s/registrations', $event->getKey()))
+            ->assertSuccessful()
+            ->assertJsonCount(3, 'data');
+    }
+
     public function test_lists_effective_registrations_for_a_repeating_occurrence(): void
     {
         $this->travelTo(Date::parse('2026-06-01 12:00:00'));
@@ -171,6 +190,32 @@ class EventsRegistrationsTest extends ApiTestCase
             ->assertSuccessful();
 
         $this->assertDatabaseMissing('events_registrations', ['id' => $registration->getKey()]);
+    }
+
+    public function test_omitted_occurrence_uses_the_current_or_next_unfinished_date(): void
+    {
+        $this->travelTo(Date::parse('2026-06-05 09:00:00'));
+        $event = $this->makeWeeklyEvent(Date::parse('2026-06-04 20:00:00'));
+        $user = User::factory()->createQuietly();
+        $next = EventOccurrenceService::find($event, Date::parse('2026-06-11 20:00:00'));
+
+        $this->withToken($this->apiKey(['create:eventregistration']))
+            ->postJson(sprintf('/events/%s/registrations', $event->getKey()), [
+                'user_id' => $user->getKey(),
+                'status' => EventRegistrationStatus::GOING->value,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.status', EventRegistrationStatus::GOING->value);
+
+        $registration = EventRegistration::query()
+            ->where('event_id', $event->getKey())
+            ->where('user_id', $user->getKey())
+            ->sole();
+
+        $this->assertSame(
+            EventOccurrenceService::registrationOccurrenceId($next),
+            $registration->event_occurrence_id,
+        );
     }
 
     public function test_repeating_event_rsvp_can_target_one_occurrence(): void

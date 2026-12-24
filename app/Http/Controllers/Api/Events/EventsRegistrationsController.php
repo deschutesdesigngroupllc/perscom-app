@@ -109,10 +109,12 @@ class EventsRegistrationsController extends RelationController
         $query = parent::buildIndexFetchQuery($request, $parentEntity, $requestedRelations);
 
         /** @var Event $parentEntity */
-        $occurrence = $this->occurrenceFromRequest($request, $parentEntity);
+        if (filled($request->input('occurrence'))) {
+            $occurrence = $this->occurrenceFromRequest($request, $parentEntity);
 
-        if ($occurrence instanceof OccurrenceData) {
-            $this->constrainToOccurrence($query, $occurrence);
+            if ($occurrence instanceof OccurrenceData) {
+                $this->constrainToOccurrence($query, $occurrence);
+            }
         }
 
         return $query;
@@ -251,7 +253,7 @@ class EventsRegistrationsController extends RelationController
             return $occurrence;
         }
 
-        return EventOccurrenceService::nearest($event);
+        return EventOccurrenceService::currentOrNext($event);
     }
 
     /**
