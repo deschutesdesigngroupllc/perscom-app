@@ -4,30 +4,22 @@ declare(strict_types=1);
 
 namespace App\Traits\Filament;
 
+use App\Filament\Forms\Components\MemberSelect;
 use Filament\Resources\Pages\CreateRecord;
-use Illuminate\Support\Arr;
 
 /**
  * @mixin CreateRecord
  */
 trait SetsUserFromRequestQuery
 {
-    /**
-     * Prefill the member field from the create-page query string.
-     */
     public function mountSetsUserFromRequestQuery(): void
     {
-        $ids = collect(Arr::wrap(request()->query('user_id')))
-            ->filter(fn (mixed $id): bool => is_numeric($id))
-            ->map(fn (mixed $id): int => (int) $id)
-            ->values();
+        $ids = MemberSelect::numericIdsFromQuery('user_id');
 
-        if ($ids->isEmpty()) {
+        if ($ids === []) {
             return;
         }
 
-        $livewire = $this->form->getLivewire();
-        $statePath = $this->form->getStatePath();
-        data_set($livewire, $statePath.'.user_id', $ids->all());
+        data_set($this, $this->form->getStatePath().'.user_id', $ids);
     }
 }

@@ -86,22 +86,33 @@ class MemberSelect extends Select
     }
 
     /**
+     * Read numeric IDs from a query parameter.
+     *
+     * @return list<int>
+     */
+    public static function numericIdsFromQuery(string $name): array
+    {
+        return collect(Arr::wrap(request()->query($name)))
+            ->filter(fn (mixed $id): bool => is_numeric($id))
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
      * Fill the field from the page URL (for example ?user_id=4 or ?user_id[]=4&user_id[]=9) when a form
      * is opened from a member's Add Record menu or a bulk action on the members table.
      */
     public function prefillFromQuery(): static
     {
         return $this->default(function (): array|int|null {
-            $ids = collect(Arr::wrap(request()->query($this->getName())))
-                ->filter(fn (mixed $id): bool => is_numeric($id))
-                ->map(fn (mixed $id): int => (int) $id)
-                ->values();
+            $ids = self::numericIdsFromQuery($this->getName());
 
-            if ($ids->isEmpty()) {
+            if ($ids === []) {
                 return null;
             }
 
-            return $this->isMultiple() ? $ids->all() : $ids->first();
+            return $this->isMultiple() ? $ids : $ids[0];
         });
     }
 }
