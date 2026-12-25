@@ -10,10 +10,10 @@ use App\Models\Enums\RankRecordType;
 use App\Models\QualificationRecord;
 use App\Models\Rank;
 use App\Models\RankRecord;
-use App\Models\Tenant;
 use App\Models\User;
 use App\Settings\DashboardSettings;
 use App\Settings\OrganizationSettings;
+use App\Support\TenantUrl;
 use Carbon\CarbonInterval;
 use Illuminate\Support\Str;
 
@@ -39,7 +39,7 @@ class ServiceProfileService
 
     public static function url(User $user): string
     {
-        return self::absoluteUrl(route('app.service-profiles.show', ['handle' => self::handle($user)], absolute: false));
+        return TenantUrl::to(route('app.service-profiles.show', ['handle' => self::handle($user)], absolute: false));
     }
 
     /**
@@ -76,7 +76,7 @@ class ServiceProfileService
      */
     public static function imageUrl(User $user, string $version): string
     {
-        return self::absoluteUrl(route('app.service-profiles.image', [
+        return TenantUrl::to(route('app.service-profiles.image', [
             'handle' => self::handle($user),
             'v' => $version,
         ], absolute: false));
@@ -173,20 +173,5 @@ class ServiceProfileService
     protected static function humanize(?CarbonInterval $interval): ?string
     {
         return $interval?->forHumans(['parts' => 2]);
-    }
-
-    /**
-     * Profiles are shared from Discord and Slack, where the request is not on the organization's
-     * domain, so links are always built from the organization's own URL.
-     */
-    protected static function absoluteUrl(string $path): string
-    {
-        $tenant = tenant();
-
-        if ($tenant instanceof Tenant && filled($tenant->url)) {
-            return mb_rtrim((string) $tenant->url, '/').$path;
-        }
-
-        return url($path);
     }
 }

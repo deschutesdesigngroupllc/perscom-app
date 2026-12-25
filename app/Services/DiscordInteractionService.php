@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Data\Events\OccurrenceData;
+use App\Exceptions\EventCheckInException;
 use App\Exceptions\EventRegistrationException;
 use App\Filament\App\Pages\Roster;
 use App\Models\Enums\EventRegistrationStatus;
@@ -15,13 +16,17 @@ use App\Models\User;
 use App\Settings\IntegrationSettings;
 use App\Settings\OrganizationSettings;
 use App\Support\Brand;
+use App\Support\Discord\DiscordComponents;
 use App\Support\Discord\DiscordEmbed;
+use App\Support\TenantUrl;
+use Closure;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
+use JsonException;
 
 use function sprintf;
 
@@ -31,11 +36,15 @@ class DiscordInteractionService
 
     public const int TYPE_COMMAND = 2;
 
+    public const int TYPE_COMPONENT = 3;
+
     public const int TYPE_AUTOCOMPLETE = 4;
 
     public const int RESPONSE_PONG = 1;
 
     public const int RESPONSE_MESSAGE = 4;
+
+    public const int RESPONSE_UPDATE = 7;
 
     public const int RESPONSE_AUTOCOMPLETE = 8;
 
@@ -117,6 +126,7 @@ class DiscordInteractionService
         try {
             return match ($type) {
                 self::TYPE_COMMAND => self::command($payload),
+                self::TYPE_COMPONENT => self::component($payload),
                 self::TYPE_AUTOCOMPLETE => self::autocomplete($payload),
                 default => self::reply('That interaction is not supported.'),
             };
@@ -174,6 +184,117 @@ class DiscordInteractionService
             'rsvp' => self::rsvp($payload, $invoker),
             default => self::reply('That command is not supported.'),
         };
+    }
+
+    /**
+     * Dispatch the pressed button to its handler.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     *
+     * @throws JsonException
+     */
+    protected static function component(array $payload): array
+    {
+        $invoker = self::invoker($payload);
+        $arguments = Str::of((string) data_get($payload, 'data.custom_id'))->explode(':');
+
+        return match ($arguments->shift()) {
+            'rsvp' => self::rsvpButton($invoker, (string) $arguments->get(0), (string) $arguments->get(1)),
+            'check-in' => self::checkInButton($invoker, (string) $arguments->get(0)),
+            default => self::reply('That button is not supported.'),
+        };
+    }
+
+    /**
+     * @return array{type: int, style: int, label: string, url: string}
+     */
+    protected static function profileLink(): array
+    {
+        return DiscordComponents::link(
+            'Open Your Profile',
+            TenantUrl::to(route('filament.app.auth.profile', absolute: false)),
+        );
+    }
+
+    /**
+     * Record the RSVP and redraw the event post the button sits on.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws JsonException
+     */
+    protected static function rsvpButton(?User $invoker, string $status, string $key): array
+    {
+        $respond = fn (OccurrenceData $occurrence, User $member): mixed => EventRegistrationService::respond(
+            $occurrence,
+            $member,
+            EventRegistrationStatus::tryFrom($status) ?? throw EventRegistrationException::invalidResponse(),
+        );
+
+        return self::eventButton($invoker, $key, $respond);
+    }
+
+    /**
+     * Check the member in and redraw the event post the button sits on.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws JsonException
+     */
+    protected static function checkInButton(?User $invoker, string $key): array
+    {
+        return self::eventButton($invoker, $key, function (OccurrenceData $occurrence, User $member): void {
+            if (! now()->isBetween(...EventAttendanceService::windowFor($occurrence))) {
+                throw EventCheckInException::outsideWindow();
+            }
+
+            EventAttendanceService::checkIn($occurrence->event, $member);
+        });
+    }
+
+    /**
+     * @param  Closure(OccurrenceData, User): mixed  $action
+     * @return array<string, mixed>
+     *
+     * @throws JsonException
+     */
+    protected static function eventButton(?User $invoker, string $key, Closure $action): array
+    {
+        if (! $invoker instanceof User || ! $invoker->can('view', Event::class)) {
+            return self::notAllowed($invoker);
+        }
+
+        $occurrence = self::viewableOccurrence($invoker, $key);
+
+        if (! $occurrence instanceof OccurrenceData) {
+            return self::reply('That event could not be found. It may have been moved or removed.');
+        }
+
+        try {
+            $action($occurrence, $invoker);
+        } catch (EventRegistrationException|EventCheckInException $exception) {
+            return self::reply($exception->getMessage());
+        }
+
+        $message = DiscordEventService::message($occurrence);
+        DiscordEventService::markShown($occurrence, $message);
+
+        return ['type' => self::RESPONSE_UPDATE, 'data' => $message];
+    }
+
+    /**
+     * The occurrence a button belongs to, when the member may see its event.
+     */
+    protected static function viewableOccurrence(User $member, string $key): ?OccurrenceData
+    {
+        [$eventId, $starts] = Str::of($key)->explode('|', 2)->pad(2, null)->all();
+
+        $event = Event::query()->find($eventId);
+
+        return $event instanceof Event && $member->can('view', $event) && is_numeric($starts)
+            ? EventOccurrenceService::find($event, Date::createFromTimestamp((int) $starts, config('app.timezone')))
+            : null;
     }
 
     /**
@@ -482,9 +603,12 @@ class DiscordInteractionService
      */
     protected static function notAllowed(?User $invoker): array
     {
-        return self::reply($invoker instanceof User
-            ? 'You do not have permission to do that in PERSCOM.'
-            : 'Link your Discord account from your PERSCOM profile to use this command.');
+        return $invoker instanceof User
+            ? self::reply('You do not have permission to do that in PERSCOM.')
+            : self::reply(
+                'Link your Discord account from your PERSCOM profile to do that.',
+                buttons: [self::profileLink()],
+            );
     }
 
     /**
@@ -502,15 +626,21 @@ class DiscordInteractionService
      * and never ping anyone.
      *
      * @param  array<int, array<string, mixed>>  $embeds
+     * @param  array<int, array<string, mixed>>  $buttons
      * @return array<string, mixed>
      */
-    protected static function reply(?string $content = null, array $embeds = [], bool $ephemeral = true): array
-    {
+    protected static function reply(
+        ?string $content = null,
+        array $embeds = [],
+        bool $ephemeral = true,
+        array $buttons = [],
+    ): array {
         return [
             'type' => self::RESPONSE_MESSAGE,
             'data' => collect([
                 'content' => $content,
                 'embeds' => $embeds,
+                'components' => DiscordComponents::rows($buttons),
                 'flags' => $ephemeral ? self::FLAG_EPHEMERAL : null,
                 'allowed_mentions' => ['parse' => []],
             ])->filter(fn (mixed $value): bool => $value !== null && $value !== [])->all(),

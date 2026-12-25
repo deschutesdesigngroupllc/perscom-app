@@ -234,10 +234,84 @@ class DiscordInteractionsControllerTest extends TenantTestCase
         );
     }
 
+    public function test_the_going_button_records_the_rsvp_and_redraws_the_post(): void
+    {
+        $member = $this->linkedMember();
+        $event = $this->oneTimeEvent();
+
+        $this->interact($this->button(sprintf('rsvp:going:%d|%d', $event->getKey(), $event->starts->getTimestamp())))
+            ->assertJsonPath('type', 7)
+            ->assertJsonPath('data.embeds.0.title', $event->name)
+            ->assertJsonPath('data.components.0.components.0.label', 'Going');
+
+        $this->assertDatabaseHas('events_registrations', [
+            'event_id' => $event->getKey(),
+            'user_id' => $member->getKey(),
+            'status' => EventRegistrationStatus::GOING->value,
+        ]);
+    }
+
+    public function test_the_check_in_button_marks_the_member_as_attended(): void
+    {
+        $member = $this->linkedMember();
+        $event = $this->oneTimeEvent();
+        $this->travelTo($event->starts->copy()->subMinutes(10));
+
+        $this->interact($this->button(sprintf('check-in:%d|%d', $event->getKey(), $event->starts->getTimestamp())))
+            ->assertJsonPath('type', 7);
+
+        $this->assertDatabaseHas('events_registrations', [
+            'event_id' => $event->getKey(),
+            'user_id' => $member->getKey(),
+            'status' => EventRegistrationStatus::ATTENDED->value,
+        ]);
+    }
+
+    public function test_checking_in_early_is_refused(): void
+    {
+        $this->linkedMember();
+        $event = $this->oneTimeEvent();
+
+        $this->interact($this->button(sprintf('check-in:%d|%d', $event->getKey(), $event->starts->getTimestamp())))
+            ->assertJsonPath('type', 4)
+            ->assertJsonPath('data.flags', 64);
+
+        $this->assertDatabaseEmpty('events_registrations');
+    }
+
+    public function test_event_buttons_need_a_linked_account(): void
+    {
+        $event = $this->oneTimeEvent();
+
+        $this->interact(
+            $this->button(sprintf('rsvp:going:%d|%d', $event->getKey(), $event->starts->getTimestamp()), 'stranger'),
+        )
+            ->assertJsonPath('type', 4)
+            ->assertJsonPath('data.flags', 64);
+
+        $this->assertDatabaseEmpty('events_registrations');
+    }
+
+    public function test_event_buttons_respect_permissions(): void
+    {
+        User::factory()->withoutRoles()->createQuietly(['approved' => true, 'discord_user_id' => 'discord-guest']);
+        $event = $this->oneTimeEvent();
+
+        $this->interact(
+            $this->button(
+                sprintf('rsvp:going:%d|%d', $event->getKey(), $event->starts->getTimestamp()),
+                'discord-guest',
+            ),
+        )
+            ->assertJsonPath('data.content', 'You do not have permission to do that in PERSCOM.');
+
+        $this->assertDatabaseEmpty('events_registrations');
+    }
+
     public function test_commands_require_a_linked_account(): void
     {
         $this->interact($this->command('events', invoker: 'stranger'))
-            ->assertJsonPath('data.content', 'Link your Discord account from your PERSCOM profile to use this command.');
+            ->assertJsonPath('data.content', 'Link your Discord account from your PERSCOM profile to do that.');
     }
 
     public function test_commands_respect_permissions(): void
@@ -314,6 +388,32 @@ class DiscordInteractionsControllerTest extends TenantTestCase
             'member' => ['user' => ['id' => $invoker]],
             'data' => ['name' => $command, 'options' => [['name' => $option, 'type' => 3, 'value' => '', 'focused' => true]]],
         ])->assertJsonPath('type', 8);
+    }
+
+    protected function oneTimeEvent(): Event
+    {
+        $starts = now()->addDays(3)->startOfHour();
+
+        return Event::factory()->createQuietly([
+            'all_day' => false,
+            'starts' => $starts,
+            'ends' => $starts->copy()->addHours(2),
+            'registration_enabled' => true,
+            'registration_deadline' => null,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function button(string $customId, string $invoker = 'discord-admin'): array
+    {
+        return [
+            'type' => 3,
+            'guild_id' => 'guild-1',
+            'member' => ['user' => ['id' => $invoker]],
+            'data' => ['custom_id' => $customId, 'component_type' => 2],
+        ];
     }
 
     protected function repeatingEvent(): Event

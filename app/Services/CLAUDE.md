@@ -174,11 +174,31 @@ in a `finally` block.
   user with no linked member gets none. The `/rsvp` choice value is `OccurrenceData::key()`
   (`{eventId}|{timestamp}`); without a timestamp the RSVP applies to the occurrence in progress or
   the next one.
+- Button `custom_id` values start with the handler: `rsvp:{status}:{key}` and `check-in:{key}`. A
+  button press gets the same permission checks as a command.
+- URLs in replies go through `App\Support\TenantUrl`, because interactions arrive on the auth
+  domain.
 
 To add or change a command, edit `commands()` and the `command()` match, then run
 `php artisan perscom:discord-register-commands`; Discord does not see changes until the commands
 are registered again. Tests are in
 `tests/Feature/Tenant/Http/Controllers/Integrations/DiscordInteractionsControllerTest.php`.
+
+## Discord Event Posts
+
+`DiscordEventService` keeps one post per event date in `discord_settings.event_channel` and, with
+`sync_events` on, one entry in the server's own Events list. `discord_event_posts` records the
+Discord ids and a hash of what was last sent, so an unchanged post is never sent again.
+
+- `sync()` posts dates starting within `POST_DAYS_AHEAD`, moves the post of a rescheduled one-time
+  event, removes the post of a repeating date that no longer exists, and strips the buttons from a
+  cancelled one. It runs under a cache lock per event.
+- `queue()` is called by `EventObserver`, `EventRegistrationObserver`, and `EventCalendarService`.
+  `Tenant/SyncDiscordEvents` runs hourly through `perscom:discord-sync-events` to post new dates
+  and to time refreshes for when check-in opens and closes.
+- Entries in the Events list need the Create Events permission in `DiscordService::BOT_PERMISSIONS`.
+
+Covered by `tests/Feature/Tenant/Services/DiscordEventServiceTest.php`.
 
 ## Discord Role and Nickname Sync
 

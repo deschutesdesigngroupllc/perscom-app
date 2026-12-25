@@ -22,9 +22,10 @@ use function sprintf;
 class DiscordService
 {
     /**
-     * The original notification permissions plus Embed Links (rich embeds) and Use Application Commands (slash commands).
+     * The original notification permissions plus Embed Links (rich embeds), Use Application Commands
+     * (slash commands), and Create Events (the server's Events list).
      */
-    public const string BOT_PERMISSIONS = '2617527475';
+    public const string BOT_PERMISSIONS = '17594803571891';
 
     /**
      * Connecting needs the OAuth client for the install and the bot token for everything after it, so
@@ -190,6 +191,103 @@ class DiscordService
         return self::send('patch', sprintf('guilds/%s/members/%s', $guildId, $userId), [
             'nick' => Str::limit($nickname, 29),
         ])?->successful() ?? false;
+    }
+
+    /**
+     * Post a message to a channel and return its id.
+     *
+     * @param  array<string, mixed>  $message
+     *
+     * @throws ConnectionException
+     */
+    public static function postMessage(string $channelId, array $message): ?string
+    {
+        $response = self::send('post', sprintf('channels/%s/messages', $channelId), $message);
+
+        return $response?->successful() ? (string) $response->json('id') : null;
+    }
+
+    /**
+     * Replace the contents of a message the bot posted.
+     *
+     * @param  array<string, mixed>  $message
+     *
+     * @throws ConnectionException
+     */
+    public static function updateMessage(string $channelId, string $messageId, array $message): bool
+    {
+        return self::send(
+            'patch',
+            sprintf('channels/%s/messages/%s', $channelId, $messageId),
+            $message,
+        )?->successful() ?? false;
+    }
+
+    /**
+     * Delete a message the bot posted.
+     *
+     * @throws ConnectionException
+     */
+    public static function deleteMessage(string $channelId, string $messageId): bool
+    {
+        return self::send('delete', sprintf('channels/%s/messages/%s', $channelId, $messageId))?->successful() ?? false;
+    }
+
+    /**
+     * Send a direct message to a Discord user.
+     *
+     * @param  array<string, mixed>  $message
+     *
+     * @throws ConnectionException
+     */
+    public static function sendDirectMessage(string $userId, array $message): bool
+    {
+        $channel = self::send('post', 'users/@me/channels', ['recipient_id' => $userId]);
+
+        return $channel?->successful() && filled(self::postMessage((string) $channel->json('id'), $message));
+    }
+
+    /**
+     * Add an entry to the server's Events list and return its id.
+     *
+     * @param  array<string, mixed>  $event
+     *
+     * @throws ConnectionException
+     */
+    public static function createScheduledEvent(string $guildId, array $event): ?string
+    {
+        $response = self::send('post', sprintf('guilds/%s/scheduled-events', $guildId), $event);
+
+        return $response?->successful() ? (string) $response->json('id') : null;
+    }
+
+    /**
+     * Update an entry in the server's Events list.
+     *
+     * @param  array<string, mixed>  $event
+     *
+     * @throws ConnectionException
+     */
+    public static function updateScheduledEvent(string $guildId, string $eventId, array $event): bool
+    {
+        return self::send(
+            'patch',
+            sprintf('guilds/%s/scheduled-events/%s', $guildId, $eventId),
+            $event,
+        )?->successful() ?? false;
+    }
+
+    /**
+     * Remove an entry from the server's Events list.
+     *
+     * @throws ConnectionException
+     */
+    public static function deleteScheduledEvent(string $guildId, string $eventId): bool
+    {
+        return self::send(
+            'delete',
+            sprintf('guilds/%s/scheduled-events/%s', $guildId, $eventId),
+        )?->successful() ?? false;
     }
 
     /**
