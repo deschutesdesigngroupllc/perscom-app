@@ -10,6 +10,7 @@ use App\Models\Message;
 use App\Models\User;
 use App\Notifications\Tenant\NewMessage;
 use Carbon\CarbonInterface;
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Support\Facades\Notification;
 use Throwable;
 
@@ -31,7 +32,7 @@ class SendMessage
         Notification::send($recipients, new NewMessage($message, $sendAt));
 
         NotificationChannel::organizationWide($message->channels)->each(
-            fn (NotificationChannel $channel): mixed => PostOrganizationNotification::dispatchAt(
+            fn (NotificationChannel $channel): PendingDispatch => PostOrganizationNotification::dispatchAt(
                 new NewMessage($message, $sendAt),
                 $channel,
                 $sendAt ?? $message->send_at,

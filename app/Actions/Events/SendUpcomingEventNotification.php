@@ -17,6 +17,7 @@ use App\Services\EventCalendarService;
 use App\Services\EventOccurrenceService;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Support\Facades\Notification;
 use Throwable;
 
@@ -47,7 +48,7 @@ class SendUpcomingEventNotification
         );
 
         NotificationChannel::organizationWide($event->notifications_channels)->each(
-            fn (NotificationChannel $channel): mixed => PostOrganizationNotification::dispatchAt(
+            fn (NotificationChannel $channel): PendingDispatch => PostOrganizationNotification::dispatchAt(
                 new UpcomingEvent($event, $interval, null, $occurrence?->starts, $occurrence?->ends),
                 $channel,
                 $sendAt,

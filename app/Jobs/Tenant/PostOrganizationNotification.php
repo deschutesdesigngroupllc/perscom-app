@@ -8,6 +8,7 @@ use App\Models\Enums\NotificationChannel;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
@@ -15,6 +16,8 @@ use Illuminate\Support\Facades\Notification as NotificationFacade;
 class PostOrganizationNotification implements ShouldQueue
 {
     use Queueable;
+
+    public bool $deleteWhenMissingModels = true;
 
     public function __construct(public Notification $notification, public NotificationChannel $channel)
     {
@@ -28,7 +31,7 @@ class PostOrganizationNotification implements ShouldQueue
         Notification $notification,
         NotificationChannel $channel,
         ?CarbonInterface $sendAt = null,
-    ): mixed {
+    ): PendingDispatch {
         $pending = dispatch(new self($notification, $channel));
 
         return $sendAt?->isFuture() ? $pending->delay($sendAt) : $pending;
