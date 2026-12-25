@@ -17,7 +17,20 @@ return new class extends OneTimeOperation
     /**
      * @var array<int, string>
      */
-    protected array $permissions = ['manage_operations'];
+    protected array $permissions = [
+        'manage_operations',
+        'view_any_evolution_catalog',
+        'view_evolution_catalog',
+        'create_evolution_catalog',
+        'update_evolution_catalog',
+        'delete_evolution_catalog',
+        'restore_evolution_catalog',
+        'force_delete_evolution_catalog',
+        'force_delete_any_evolution_catalog',
+        'restore_any_evolution_catalog',
+        'replicate_evolution_catalog',
+        'reorder_evolution_catalog',
+    ];
 
     public function process(): void
     {

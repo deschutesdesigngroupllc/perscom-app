@@ -186,6 +186,7 @@ class AppPanelProvider extends PanelProvider
             ->navigationGroups([
                 NavigationGroup::make('People'),
                 NavigationGroup::make('Records'),
+                NavigationGroup::make('Operations'),
                 NavigationGroup::make('Communications'),
                 NavigationGroup::make('Structure')->collapsed(),
                 NavigationGroup::make('Admin')->collapsed(),

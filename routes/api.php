@@ -24,6 +24,9 @@ use App\Http\Controllers\Api\Documents\DocumentsController;
 use App\Http\Controllers\Api\Events\EventsController;
 use App\Http\Controllers\Api\Events\EventsImageController;
 use App\Http\Controllers\Api\Events\EventsRegistrationsController;
+use App\Http\Controllers\Api\EvolutionCatalog\EvolutionCatalogCompetenciesController;
+use App\Http\Controllers\Api\EvolutionCatalog\EvolutionCatalogController;
+use App\Http\Controllers\Api\EvolutionCatalog\EvolutionCatalogCredentialsController;
 use App\Http\Controllers\Api\Forms\FormsController;
 use App\Http\Controllers\Api\Forms\FormsFieldsController;
 use App\Http\Controllers\Api\Forms\FormsSubmissionsController;
@@ -156,6 +159,14 @@ Route::group([
         Orion::hasManyResource('events', 'registrations', EventsRegistrationsController::class)
             ->only(['index', 'search', 'store', 'show', 'update', 'destroy']);
         Orion::belongsToManyResource('groups', 'units', GroupsUnitsController::class);
+
+        Orion::resource('evolution-catalog', EvolutionCatalogController::class);
+        Orion::belongsToManyResource(
+            'evolution-catalog',
+            'competencies',
+            EvolutionCatalogCompetenciesController::class,
+        );
+        Orion::belongsToManyResource('evolution-catalog', 'credentials', EvolutionCatalogCredentialsController::class);
 
         Orion::resource('forms', FormsController::class);
         Orion::hasManyResource('forms', 'submissions', FormsSubmissionsController::class);
