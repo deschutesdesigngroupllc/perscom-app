@@ -218,6 +218,22 @@ class DiscordInteractionsControllerTest extends TenantTestCase
             ->assertJsonPath('data.embeds.0.fields.0.value', sprintf("<t:%d:F>\nNot RSVP’d", Date::parse('2026-06-25 20:00:00')->getTimestamp()));
     }
 
+    public function test_roster_reports_the_whole_size_of_a_large_unit(): void
+    {
+        $this->linkedMember();
+        $unit = Unit::factory()->createQuietly(['name' => 'Station 4']);
+        User::factory()->count(27)->createQuietly(['unit_id' => $unit->getKey()]);
+
+        $response = $this->interact($this->command('roster', [
+            ['name' => 'unit', 'type' => 3, 'value' => (string) $unit->getKey()],
+        ]));
+
+        $this->assertStringContainsString(
+            '27 members · Showing the first 25',
+            (string) $response->json('data.embeds.0.footer.text'),
+        );
+    }
+
     public function test_commands_require_a_linked_account(): void
     {
         $this->interact($this->command('events', invoker: 'stranger'))

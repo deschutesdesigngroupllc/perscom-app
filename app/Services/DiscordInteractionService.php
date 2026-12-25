@@ -239,6 +239,7 @@ class DiscordInteractionService
                 return self::reply('That unit could not be found.');
             }
 
+            $total = User::query()->where('unit_id', $unit->getKey())->count();
             $members = User::query()
                 ->where('unit_id', $unit->getKey())
                 ->orderForRoster()
@@ -257,7 +258,13 @@ class DiscordInteractionService
                 ->title($unit->name)
                 ->color(self::BRAND_COLOR)
                 ->description($lines->isEmpty() ? 'No members are assigned to this unit.' : $lines->implode("\n"))
-                ->footer(sprintf('%s · %d %s', $organization, $members->count(), Str::plural('member', $members->count())));
+                ->footer(sprintf(
+                    $total > $members->count() ? '%1$s · %2$d %3$s · Showing the first %4$d' : '%1$s · %2$d %3$s',
+                    $organization,
+                    $total,
+                    Str::plural('member', $total),
+                    $members->count(),
+                ));
 
             return self::reply(embeds: [$embed->toArray()]);
         }
