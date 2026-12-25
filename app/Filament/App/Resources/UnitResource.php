@@ -13,6 +13,7 @@ use App\Models\Scopes\HiddenScope;
 use App\Models\Scopes\VisibleScope;
 use App\Models\Unit;
 use App\Rules\UnitParentRule;
+use App\Services\ChainOfCommandService;
 use BackedEnum;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -147,6 +148,11 @@ class UnitResource extends BaseResource
                 ImageColumn::make('image.path')
                     ->placeholder('No Image')
                     ->label('Image'),
+                TextColumn::make('leaders')
+                    ->state(fn (Unit $record): array => ChainOfCommandService::leaders($record)->pluck('name')->all())
+                    ->placeholder('None')
+                    ->badge()
+                    ->color('brass'),
                 TextColumn::make('description')
                     ->placeholder('No Description')
                     ->formatStateUsing(fn (?string $state): string => Str::limit($state))

@@ -16,6 +16,7 @@ class PositionRequest extends Request
         return [
             'name' => 'string|max:255',
             'description' => 'nullable|string|max:65535',
+            'leadership' => 'boolean',
             'order' => 'integer',
             'updated_at' => 'date',
             'created_at' => 'date',

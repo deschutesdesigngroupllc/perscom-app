@@ -19,11 +19,13 @@ use Filament\Actions\ExportBulkAction;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Resources\Pages\PageRegistration;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
@@ -68,6 +70,10 @@ class PositionResource extends BaseResource
                                     ->multiple()
                                     ->maxItems(1)
                                     ->relationship('categories', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->where('resource', static::$model)),
+                                Toggle::make('leadership')
+                                    ->label('Leadership Position')
+                                    ->helperText('Members holding this position lead their unit and sit above its sub-units.')
+                                    ->columnSpanFull(),
                                 RichEditor::make('description')
                                     ->extraInputAttributes(['style' => 'min-height: 10rem;'])
                                     ->helperText('A brief description of the position.')
@@ -95,6 +101,10 @@ class PositionResource extends BaseResource
                     ->wrap()
                     ->sortable()
                     ->searchable(),
+                IconColumn::make('leadership')
+                    ->label('Leadership')
+                    ->boolean()
+                    ->sortable(),
                 TextColumn::make('categories.name')
                     ->placeholder('No Categories')
                     ->sortable()

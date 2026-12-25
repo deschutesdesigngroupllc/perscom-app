@@ -48,23 +48,25 @@ class PositionTest extends ApiResourceTestCase
     }
 
     /**
-     * @return string[]
+     * @return array<string, mixed>
      */
     public function storeData(): array
     {
         return [
             'name' => 'Test Position',
             'description' => $this->faker->sentence(),
+            'leadership' => true,
         ];
     }
 
     /**
-     * @return string[]
+     * @return array<string, mixed>
      */
     public function updateData(): array
     {
         return [
             'name' => $this->faker->name(),
+            'leadership' => true,
         ];
     }
 }

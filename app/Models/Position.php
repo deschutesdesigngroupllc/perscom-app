@@ -63,6 +63,7 @@ use Spatie\EloquentSortable\Sortable;
 #[Fillable([
     'name',
     'description',
+    'leadership',
     'order',
     'created_at',
     'updated_at',
@@ -78,4 +79,14 @@ class Position extends Model implements HasLabel, Sortable
     use HasResourceLabel;
     use HasResourceUrl;
     use HasUsers;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'leadership' => 'boolean',
+        ];
+    }
 }
