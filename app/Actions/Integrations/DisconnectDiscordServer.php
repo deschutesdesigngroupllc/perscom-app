@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Integrations;
 
 use App\Models\Tenant;
+use App\Services\DiscordFormService;
 use App\Services\DiscordService;
 use App\Settings\IntegrationSettings;
 use Illuminate\Support\Arr;
@@ -30,7 +31,19 @@ class DisconnectDiscordServer
         }
 
         $settings->discord_settings = [
-            ...Arr::except($settings->discord_settings ?? [], ['discord_server', 'discord_server_name', 'discord_channel', 'managed_roles']),
+            ...DiscordFormService::withoutChannels(
+                Arr::except(
+                    $settings->discord_settings ?? [],
+                    [
+                        'discord_server',
+                        'discord_server_name',
+                        'discord_channel',
+                        'event_channel',
+                        'channel_routes',
+                        'managed_roles',
+                    ],
+                ),
+            ),
             'discord_enabled' => false,
         ];
         $settings->save();
