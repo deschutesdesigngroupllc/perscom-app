@@ -218,6 +218,15 @@ Each entry holds a `form_id` and its own `channel`, `approved_status`, `declined
 
 Covered by `tests/Feature/Tenant/Services/DiscordFormServiceTest.php`.
 
+## Discord Recognition and News
+
+`DiscordRecognitionService` posts promotions, awards, qualifications, new members, and announcements
+to the channels in `discord_settings.channel_routes`. A route with a unit takes news about members
+of that unit and the units beneath it; one without takes everyone's. Demotions, lateral moves, and
+records created more than a day ago are never posted.
+
+Covered by `tests/Feature/Tenant/Services/DiscordRecognitionServiceTest.php`.
+
 ## Discord Role and Nickname Sync
 
 `DiscordRoleSyncService` mirrors a member's rank and unit as Discord roles and sets their nickname

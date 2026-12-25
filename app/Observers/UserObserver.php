@@ -17,6 +17,7 @@ use App\Notifications\User\AccountApproved;
 use App\Notifications\User\AdminApprovalRequired;
 use App\Notifications\User\ApprovalRequired;
 use App\Notifications\User\PasswordChanged;
+use App\Services\DiscordRecognitionService;
 use App\Services\DiscordRoleSyncService;
 use App\Services\WebhookService;
 use App\Settings\FieldSettings;
@@ -53,6 +54,8 @@ class UserObserver
         $user->givePermissionTo($permissionSettings->default_permissions);
 
         $this->initializeCustomFields($user);
+
+        DiscordRecognitionService::queue($user);
 
         Webhook::query()->whereJsonContains('events', [WebhookEvent::USER_CREATED->value])->each(function (Webhook $webhook) use ($user): void {
             WebhookService::dispatch($webhook, WebhookEvent::USER_CREATED->value, $user);
@@ -111,6 +114,8 @@ class UserObserver
 
         if ($user->approved && $user->isDirty('approved')) {
             Notification::send($user, new AccountApproved);
+
+            DiscordRecognitionService::queue($user);
         }
 
         if ($user->isDirty('password') && filled($user->getOriginal('password'))) {

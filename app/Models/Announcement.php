@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Contracts\Enableable;
+use App\Observers\AnnouncementObserver;
 use App\Support\Brand;
 use App\Traits\CanBeEnabled;
 use App\Traits\ClearsApiCache;
@@ -16,6 +17,7 @@ use App\Traits\HasResourceUrl;
 use Filament\Support\Contracts\HasColor;
 use Filament\Support\Contracts\HasLabel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -60,6 +62,7 @@ use Illuminate\Support\Str;
  *
  * @mixin \Illuminate\Database\Eloquent\Model
  */
+#[ObservedBy(AnnouncementObserver::class)]
 #[Fillable([
     'title',
     'content',
