@@ -7,7 +7,9 @@ namespace App\Filament\App\Resources\Evolutions\Tables;
 use App\Filament\Exports\EvolutionExporter;
 use App\Models\Enums\EvolutionRecordType;
 use App\Models\Enums\EvolutionReportMode;
+use App\Models\Evolution;
 use App\Services\UserSettingsService;
+use Carbon\CarbonInterface;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -35,11 +37,15 @@ class EvolutionsTable
                     ->label('Name')
                     ->sortable()
                     ->searchable(),
-                TextColumn::make('event.starts')
-                    ->label('Starts')
+                TextColumn::make('starts')
+                    ->state(fn (Evolution $record): ?CarbonInterface => $record->startsAt())
                     ->dateTime('M j, Y g:i A')
                     ->timezone(fn (): string => UserSettingsService::timezone())
-                    ->sortable(),
+                    ->description(fn (Evolution $record): ?string => $record->isCancelled() ? 'Cancelled' : null)
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => static::orderedByStart(
+                        $query,
+                        $direction,
+                    )),
                 TextColumn::make('event.location')
                     ->label('Location')
                     ->placeholder('None')
@@ -119,7 +125,18 @@ class EvolutionsTable
                     DeleteBulkAction::make(),
                 ]),
             ])
-            ->defaultSort('event.starts', 'desc');
+            ->defaultSort(fn (Builder $query): Builder => static::orderedByStart($query, 'desc'));
+    }
+
+    /**
+     * Order the evolutions by their own date, or their event's.
+     *
+     * @param  Builder<Evolution>  $query
+     * @return Builder<Evolution>
+     */
+    protected static function orderedByStart(Builder $query, string $direction): Builder
+    {
+        return $query->orderByStart($direction);
     }
 
     /**

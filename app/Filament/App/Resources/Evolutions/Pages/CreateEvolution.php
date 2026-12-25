@@ -7,6 +7,8 @@ namespace App\Filament\App\Resources\Evolutions\Pages;
 use App\Exceptions\EvolutionAuthorityException;
 use App\Filament\App\Resources\Evolutions\EvolutionResource;
 use App\Filament\App\Resources\Evolutions\Schemas\EvolutionForm;
+use App\Models\Evolution;
+use App\Models\EvolutionSeries;
 use App\Models\User;
 use App\Services\EvolutionService;
 use Filament\Notifications\Notification;
@@ -39,7 +41,9 @@ class CreateEvolution extends CreateRecord
         $user = Auth::user();
 
         try {
-            return EvolutionService::schedule($user, EvolutionForm::scheduleData($data));
+            return ($data['repeats'] ?? false)
+                ? $this->scheduleSeries($user, $data)
+                : EvolutionService::schedule($user, EvolutionForm::scheduleData($data));
         } catch (EvolutionAuthorityException $exception) {
             Notification::make()
                 ->title('Evolution Not Scheduled')
@@ -53,6 +57,37 @@ class CreateEvolution extends CreateRecord
 
     protected function getCreatedNotificationTitle(): ?string
     {
-        return 'The evolution has been scheduled.';
+        $record = $this->getRecord();
+
+        return $record instanceof EvolutionSeries || filled($record?->getAttribute('event_occurrence_id'))
+            ? 'The evolution has been scheduled on every date.'
+            : 'The evolution has been scheduled.';
+    }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getRecord() instanceof EvolutionSeries
+            ? EvolutionResource::getUrl('index')
+            : parent::getRedirectUrl();
+    }
+
+    /**
+     * Schedule the evolution on every date of a new repeating event.
+     *
+     * Answers with the first evolution made, or the plan when no date is close enough yet.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws EvolutionAuthorityException when the member may not act for a named unit
+     * @throws Throwable when the series cannot be saved
+     */
+    protected function scheduleSeries(User $user, array $data): Evolution|EvolutionSeries
+    {
+        $series = EvolutionService::scheduleSeries($user, EvolutionForm::scheduleData($data));
+
+        return Evolution::query()
+            ->where('event_id', $series->event_id)
+            ->orderByStart()
+            ->first() ?? $series;
     }
 }

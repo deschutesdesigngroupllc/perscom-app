@@ -12,6 +12,7 @@ use App\Models\EventRegistration;
 use App\Models\User;
 use App\Services\EventAttendanceService;
 use App\Services\EventOccurrenceService;
+use App\Services\EvolutionService;
 use App\Services\ScheduleService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
@@ -131,6 +132,8 @@ class TakeAttendanceAction extends Action
     /**
      * Get the recent occurrence options for a repeating event.
      *
+     * Leaves out a date whose roll an After-Action Report takes.
+     *
      * @return array<string, string>
      */
     protected static function occurrenceOptions(Event $record): array
@@ -140,7 +143,8 @@ class TakeAttendanceAction extends Action
         }
 
         return EventOccurrenceService::forEvent($record, now()->subDays(static::OCCURRENCE_LOOKBACK_DAYS), now()->addDay())
-            ->reject(fn (OccurrenceData $occurrence): bool => $occurrence->isCancelled())
+            ->reject(fn (OccurrenceData $occurrence): bool => $occurrence->isCancelled()
+                || EvolutionService::takesTheRoll($record, $occurrence))
             ->sortByDesc(fn (OccurrenceData $occurrence): int => $occurrence->starts->getTimestamp())
             ->mapWithKeys(fn (OccurrenceData $occurrence): array => [
                 $occurrence->starts->toIso8601String() => $occurrence->starts->copy()->setTimezone(ScheduleService::timezone())->toDayDateTimeString(),

@@ -11,6 +11,7 @@ use App\Traits\ClearsResponseCache;
 use App\Traits\HasAuthor;
 use App\Traits\HasResourceLabel;
 use App\Traits\HasResourceUrl;
+use Carbon\CarbonInterface;
 use Filament\Support\Contracts\HasLabel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -19,6 +20,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Str;
+
+use function sprintf;
 
 #[Fillable([
     'event_id',
@@ -68,6 +72,32 @@ class Evolution extends Model implements HasLabel
     }
 
     /**
+     * Determine whether the date the evolution was made for is cancelled.
+     */
+    public function isCancelled(): bool
+    {
+        return filled($this->event_occurrence_id) && (bool) $this->occurrence?->is_cancelled;
+    }
+
+    /**
+     * Get when the evolution starts: its own date, or the event's.
+     */
+    public function startsAt(): ?CarbonInterface
+    {
+        return $this->occurrence->starts ?? $this->event?->starts;
+    }
+
+    /**
+     * Get when the evolution ends: its own date, or the event's.
+     */
+    public function endsAt(): ?CarbonInterface
+    {
+        return $this->occurrence instanceof EventOccurrence
+            ? $this->occurrence->ends
+            : $this->event?->ends;
+    }
+
+    /**
      * Get the event the evolution decorates.
      *
      * @return BelongsTo<Event, $this>
@@ -106,6 +136,22 @@ class Evolution extends Model implements HasLabel
     {
         return $this->belongsToMany(Unit::class, EvolutionUnit::class)
             ->using(EvolutionUnit::class);
+    }
+
+    /**
+     * Order the query by when each evolution starts.
+     *
+     * @param  Builder<$this>  $query
+     */
+    #[Scope]
+    protected function orderByStart(Builder $query, string $direction = 'asc'): void
+    {
+        $query->orderByRaw(sprintf(
+            'COALESCE((%s), (%s)) %s',
+            'select starts from events_occurrences where events_occurrences.id = evolutions.event_occurrence_id',
+            'select starts from events where events.id = evolutions.event_id',
+            Str::lower($direction) === 'desc' ? 'desc' : 'asc',
+        ));
     }
 
     /**

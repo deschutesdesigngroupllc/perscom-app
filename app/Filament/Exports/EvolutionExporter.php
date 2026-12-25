@@ -24,10 +24,10 @@ class EvolutionExporter extends Exporter
                 ->label('ID'),
             ExportColumn::make('event.name')
                 ->label('Name'),
-            ExportColumn::make('event.starts')
-                ->label('Starts'),
-            ExportColumn::make('event.ends')
-                ->label('Ends'),
+            ExportColumn::make('starts')
+                ->state(fn (Evolution $record): ?string => $record->startsAt()?->toDateTimeString()),
+            ExportColumn::make('ends')
+                ->state(fn (Evolution $record): ?string => $record->endsAt()?->toDateTimeString()),
             ExportColumn::make('event.location')
                 ->label('Location'),
             ExportColumn::make('units.name')

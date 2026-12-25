@@ -228,13 +228,33 @@ class Event extends Model implements HasLabel
     }
 
     /**
-     * Get the evolution that decorates the event.
+     * Get the evolution that decorates the whole of a one-time event.
      *
      * @return HasOne<Evolution, $this>
      */
     public function evolution(): HasOne
     {
-        return $this->hasOne(Evolution::class);
+        return $this->hasOne(Evolution::class)->whereNull('event_occurrence_id');
+    }
+
+    /**
+     * Get every evolution that decorates the event or one of its dates.
+     *
+     * @return HasMany<Evolution, $this>
+     */
+    public function evolutions(): HasMany
+    {
+        return $this->hasMany(Evolution::class);
+    }
+
+    /**
+     * Get the plan that makes an evolution for each date of the event.
+     *
+     * @return HasOne<EvolutionSeries, $this>
+     */
+    public function evolutionSeries(): HasOne
+    {
+        return $this->hasOne(EvolutionSeries::class);
     }
 
     protected function hasPassed(): Attribute

@@ -306,7 +306,10 @@ class ViewEvent extends ViewRecord
             AddToCalendarAction::make()
                 ->occurrence(fn (): ?OccurrenceData => $this->getSelectedOccurrence()),
             TakeAttendanceAction::make()
-                ->hidden(fn (): bool => EvolutionService::takesTheRoll($this->getEvent())),
+                ->hidden(fn (): bool => EvolutionService::takesTheRoll(
+                    $this->getEvent(),
+                    $this->getSelectedOccurrence(),
+                )),
             CheckInLinkAction::make(),
             EditAction::make(),
             DeleteAction::make(),

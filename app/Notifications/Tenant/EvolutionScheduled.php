@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\TwilioService;
 use App\Services\UserSettingsService;
 use App\Support\Discord\DiscordEmbed;
+use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Bus\Queueable;
@@ -91,18 +92,19 @@ class EvolutionScheduled extends Notification implements NotificationCanBeManage
     public function toDiscord(User $notifiable): DiscordMessage
     {
         $event = $this->event();
+        $ends = $this->evolution->endsAt();
 
         $embed = DiscordEmbed::make()
             ->title('Evolution Scheduled - '.$event->name)
             ->description(Str::limit(strip_tags((string) $this->evolution->objective), 500))
             ->url($this->url())
             ->color('#8b5cf6')
-            ->field('Starts', sprintf('<t:%d:F>', $event->starts->getTimestamp()))
-            ->field('Ends', $event->ends ? sprintf('<t:%d:F>', $event->ends->getTimestamp()) : null)
+            ->field('Starts', sprintf('<t:%d:F>', $this->starts()->getTimestamp()))
+            ->field('Ends', $ends instanceof CarbonInterface ? sprintf('<t:%d:F>', $ends->getTimestamp()) : null)
             ->field('Location', $event->location)
             ->field('Units', $this->evolution->units->map(fn (Unit $unit): string => $unit->name)->implode(', '))
             ->field('Calendar', $event->calendar?->name)
-            ->timestamp($event->starts);
+            ->timestamp($this->starts());
 
         return DiscordMessage::create(body: '', embed: $embed->toArray());
     }
@@ -153,13 +155,26 @@ class EvolutionScheduled extends Notification implements NotificationCanBeManage
 
     protected function date(User $notifiable): string
     {
-        $starts = $this->event()->starts->copy()->setTimezone(UserSettingsService::timezone($notifiable));
+        $starts = $this->starts()->copy()->setTimezone(UserSettingsService::timezone($notifiable));
 
         return sprintf('%s at %s', $starts->toFormattedDayDateString(), $starts->format('g:i A'));
     }
 
+    /**
+     * Get when the evolution starts: its own date, or the event's.
+     */
+    protected function starts(): CarbonInterface
+    {
+        return $this->evolution->startsAt() ?? $this->event()->starts;
+    }
+
     protected function url(): string
     {
-        return EventResource::getUrl('view', ['record' => $this->event()], panel: 'app');
+        return EventResource::getUrl('view', [
+            'record' => $this->event(),
+            ...(filled($this->evolution->event_occurrence_id)
+                ? ['occurrence' => $this->starts()->getTimestamp()]
+                : []),
+        ], panel: 'app');
     }
 }

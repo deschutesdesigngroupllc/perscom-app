@@ -50,6 +50,8 @@ class EditEvolution extends EditRecord
         return [
             ...$data,
             ...Arr::only($evolution->event?->attributesToArray() ?? [], EvolutionForm::EVENT_FIELDS),
+            'starts' => $evolution->startsAt(),
+            'ends' => $evolution->endsAt(),
             'units' => $evolution->units->modelKeys(),
         ];
     }
@@ -79,11 +81,13 @@ class EditEvolution extends EditRecord
             throw new Halt()->rollBackDatabaseTransaction();
         }
 
-        $record->event?->update([
-            ...Arr::only($data, ['name', 'calendar_id', 'location']),
-            'starts' => Date::parse($data['starts']),
-            'ends' => Date::parse($data['ends']),
-        ]);
+        if (blank($record->event_occurrence_id)) {
+            $record->event?->update([
+                ...Arr::only($data, ['name', 'calendar_id', 'location']),
+                'starts' => Date::parse($data['starts']),
+                'ends' => Date::parse($data['ends']),
+            ]);
+        }
 
         $record->update(Arr::only($data, [
             'evolution_catalog_id',

@@ -60,7 +60,7 @@ class EvolutionResource extends BaseResource
     public static function getEloquentQuery(): Builder
     {
         /** @var Builder<Evolution> $query */
-        $query = parent::getEloquentQuery()->with(['event', 'units']);
+        $query = parent::getEloquentQuery()->with(['event', 'occurrence', 'units']);
 
         $user = Auth::user();
 

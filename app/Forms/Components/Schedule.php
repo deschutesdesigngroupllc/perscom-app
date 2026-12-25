@@ -32,8 +32,17 @@ use function is_string;
 
 class Schedule
 {
-    public static function make(bool $startHidden = false, bool $allDay = false, bool $shiftScheduleTimezone = false): Section
-    {
+    /**
+     * Build the fields that say how something repeats.
+     *
+     * Saves through the record's schedule relationship, or only holds state when it is turned off.
+     */
+    public static function make(
+        bool $startHidden = false,
+        bool $allDay = false,
+        bool $shiftScheduleTimezone = false,
+        bool $relationship = true,
+    ): Section {
         if (! $startHidden) {
             $start = DateTimePicker::make('start')
                 ->timezone(UserSettingsService::get('timezone', function (): string {
@@ -52,9 +61,12 @@ class Schedule
                 ->default(now()->addHour()->startOfHour());
         }
 
-        return Section::make()
+        $section = $relationship
+            ? Section::make()->relationship('schedule')
+            : Section::make()->statePath('schedule');
+
+        return $section
             ->columnSpanFull()
-            ->relationship('schedule')
             ->columns(3)
             ->schema([
                 $start,

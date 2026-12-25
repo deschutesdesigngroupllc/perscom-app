@@ -149,7 +149,7 @@ class EventAttendanceService
     /**
      * Create a training record for an attended registration when the event is configured to do so.
      * Returns null when no record is needed, one already exists for the user and occurrence, or the
-     * event is decorated, whose records come from the record that decorates it.
+     * date is decorated, whose records come from the record that decorates it.
      */
     public static function createTrainingRecord(EventRegistration $registration): ?TrainingRecord
     {
@@ -159,7 +159,7 @@ class EventAttendanceService
             return null;
         }
 
-        if (EvolutionService::isDecorated($event)) {
+        if (EvolutionService::decorates($event, $registration->event_occurrence_id)) {
             return null;
         }
 
