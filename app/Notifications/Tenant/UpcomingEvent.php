@@ -120,7 +120,7 @@ class UpcomingEvent extends Notification implements NotificationCanBeManaged, Sh
             ->color('#8b5cf6')
             ->thumbnail($this->event->image?->image_url)
             ->field('Starts', sprintf('<t:%d:F>', $this->starts()->getTimestamp()))
-            ->field('Ends', $this->ends() ? sprintf('<t:%d:F>', $this->ends()->getTimestamp()) : null)
+            ->field('Ends', $this->ends() instanceof CarbonInterface ? sprintf('<t:%d:F>', $this->ends()->getTimestamp()) : null)
             ->field('Location', $this->event->location)
             ->field('Calendar', $this->event->calendar?->name)
             ->timestamp($this->starts());

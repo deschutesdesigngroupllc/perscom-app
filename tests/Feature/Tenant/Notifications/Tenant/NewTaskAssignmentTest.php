@@ -38,7 +38,7 @@ class NewTaskAssignmentTest extends TenantTestCase
 
         $assignment = TaskAssignment::factory()->createQuietly(['user_id' => $member->getKey()]);
 
-        $this->assertSame(['mail', 'database', 'broadcast'], (new NewTaskAssignment($assignment))->via($member));
+        $this->assertSame(['mail', 'database', 'broadcast'], new NewTaskAssignment($assignment)->via($member));
     }
 
     public function test_no_discord_message_is_sent_while_discord_is_off(): void
@@ -48,6 +48,6 @@ class NewTaskAssignmentTest extends TenantTestCase
 
         $assignment = TaskAssignment::factory()->createQuietly(['user_id' => $member->getKey()]);
 
-        $this->assertSame(['mail', 'database', 'broadcast'], (new NewTaskAssignment($assignment))->via($member));
+        $this->assertSame(['mail', 'database', 'broadcast'], new NewTaskAssignment($assignment)->via($member));
     }
 }

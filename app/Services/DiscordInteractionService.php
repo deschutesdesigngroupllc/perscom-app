@@ -106,7 +106,7 @@ class DiscordInteractionService
             ],
             [
                 'name' => 'form',
-                'description' => 'Fill out one of the organization\'s forms.',
+                'description' => "Fill out one of the organization's forms.",
                 'contexts' => [0],
                 'options' => [[
                     'name' => 'name',

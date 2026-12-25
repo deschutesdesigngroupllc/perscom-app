@@ -46,7 +46,7 @@ final class DiscordModal
             ->map(fn (mixed $label): mixed => data_get($label, 'component'))
             ->filter()
             ->mapWithKeys(function (array $input): array {
-                $answer = data_get($input, 'value') ?? data_get($input, 'values.0');
+                $answer = data_get($input, 'value', data_get($input, 'values.0'));
 
                 return [(string) data_get($input, 'custom_id') => blank($answer) ? null : (string) $answer];
             });
