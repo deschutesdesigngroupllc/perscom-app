@@ -8,6 +8,7 @@ use App\Filament\App\Resources\AfterActionReports\Pages\ListAfterActionReports;
 use App\Filament\App\Resources\AfterActionReports\Pages\ViewAfterActionReport;
 use App\Filament\App\Resources\Evolutions\Actions\FileAfterActionReportAction;
 use App\Filament\App\Resources\Evolutions\Pages\ViewEvolution;
+use App\Models\AbsenceEscalation;
 use App\Models\AfterActionReport;
 use App\Models\CombatRecord;
 use App\Models\Enums\AfterActionReportStatus;
@@ -257,6 +258,30 @@ class AfterActionReportResourceTest extends TenantTestCase
         $reads
             ? $page->assertOk()->assertSee('Two relays fired before the weather closed the range.')
             : $page->assertNotFound();
+    }
+
+    public function test_the_roll_marks_the_absence_that_brought_a_member_to_the_threshold(): void
+    {
+        $absent = $this->member($this->platoon, $this->rifleman);
+        $alsoAbsent = $this->member($this->platoon, $this->rifleman);
+        $report = AfterActionReport::factory()
+            ->for(Evolution::factory()->forUnits($this->platoon))
+            ->forUnit($this->platoon)
+            ->submitted($this->member($this->platoon, $this->commander))
+            ->withRoll($absent, RollState::ABSENT)
+            ->withRoll($alsoAbsent, RollState::ABSENT)
+            ->createQuietly();
+        AbsenceEscalation::factory()->createQuietly([
+            'user_id' => $absent->getKey(),
+            'after_action_report_id' => $report->getKey(),
+            'consecutive_absences' => 3,
+        ]);
+        $this->actingAs($this->staff());
+
+        Livewire::test(ViewAfterActionReport::class, ['record' => $report->getKey()])
+            ->assertOk()
+            ->assertSeeInOrder(['Follow-Up', '3 Consecutive Absences'])
+            ->assertDontSee('0 Consecutive Absences');
     }
 
     public function test_a_draft_stays_out_of_the_list_of_a_member_on_its_roll(): void

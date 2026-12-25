@@ -103,7 +103,7 @@ class AfterActionReportService
     /**
      * Submit a draft, recording its roll as attendance at the event.
      *
-     * Members marked Present receive the record the evolution produces.
+     * Members marked Present receive the record the evolution produces, and absences are followed up.
      *
      * @throws AfterActionReportException when the report is not a draft or its roll is unfinished
      * @throws Throwable when the report cannot be saved
@@ -120,7 +120,7 @@ class AfterActionReportService
             throw AfterActionReportException::rollIncomplete($unmarked);
         }
 
-        return DB::transaction(function () use ($actor, $report): AfterActionReport {
+        $report = DB::transaction(function () use ($actor, $report): AfterActionReport {
             static::recordAttendance($report);
 
             $report->update([
@@ -133,6 +133,10 @@ class AfterActionReportService
 
             return $report;
         });
+
+        AbsenceFollowUpService::followUp($report);
+
+        return $report;
     }
 
     /**
@@ -200,8 +204,8 @@ class AfterActionReportService
     /**
      * Change the sections and the roll of a report after it was submitted.
      *
-     * Attendance and the records the evolution produces follow the roll, and a returned report is
-     * submitted again.
+     * Attendance, the records the evolution produces, and absence follow-up track the roll, and a
+     * returned report is submitted again.
      *
      * @param  array<string, mixed>  $sections
      * @param  array<int, RollState|string|null>  $roll  the state of each member, keyed by member
@@ -231,9 +235,9 @@ class AfterActionReportService
             throw AfterActionReportException::rollIncomplete($unmarked, 'saving');
         }
 
-        return DB::transaction(function () use ($actor, $report, $sections, $states): AfterActionReport {
-            $before = static::rollStates($report);
+        $before = static::rollStates($report);
 
+        $report = DB::transaction(function () use ($actor, $report, $sections, $states, $before): AfterActionReport {
             $report->fill(Arr::only($sections, AfterActionReport::SECTIONS));
             $changedSections = array_values(
                 array_intersect(AfterActionReport::SECTIONS, array_keys($report->getDirty())),
@@ -268,6 +272,10 @@ class AfterActionReportService
 
             return $report->unsetRelation('roll')->unsetRelation('amendments');
         });
+
+        AbsenceFollowUpService::followUp($report, $before);
+
+        return $report;
     }
 
     /**

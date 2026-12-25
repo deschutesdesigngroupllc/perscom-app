@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Resources\AfterActionReports\Schemas;
 
+use App\Models\AbsenceEscalation;
 use App\Models\AfterActionReport;
 use App\Models\AfterActionReportAmendment;
 use App\Models\AfterActionReportRoll;
@@ -72,6 +73,7 @@ class AfterActionReportInfolist
                                     ->table([
                                         TableColumn::make('Member'),
                                         TableColumn::make('Status'),
+                                        TableColumn::make('Follow-Up'),
                                     ])
                                     ->schema([
                                         TextEntry::make('user.name')
@@ -79,6 +81,13 @@ class AfterActionReportInfolist
                                         TextEntry::make('state')
                                             ->badge()
                                             ->placeholder('Not marked'),
+                                        TextEntry::make('follow_up')
+                                            ->state(fn (AfterActionReportRoll $record): ?string => static::followUp(
+                                                $record,
+                                            ))
+                                            ->badge()
+                                            ->color('danger')
+                                            ->placeholder('None'),
                                     ]),
                                 TextEntry::make('totals')
                                     ->state(fn (AfterActionReport $record): string => static::totals($record)),
@@ -159,6 +168,23 @@ class AfterActionReportInfolist
     protected static function isReturned(AfterActionReport $record): bool
     {
         return $record->status === AfterActionReportStatus::RETURNED;
+    }
+
+    /**
+     * Say how many absences in a row the entry escalated at, if it did.
+     */
+    protected static function followUp(AfterActionReportRoll $entry): ?string
+    {
+        if ($entry->state !== RollState::ABSENT) {
+            return null;
+        }
+
+        $count = AbsenceEscalation::query()
+            ->where('after_action_report_id', $entry->after_action_report_id)
+            ->where('user_id', $entry->user_id)
+            ->value('consecutive_absences');
+
+        return filled($count) ? sprintf('%d Consecutive Absences', $count) : null;
     }
 
     /**

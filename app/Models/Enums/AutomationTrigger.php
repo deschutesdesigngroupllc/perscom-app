@@ -69,6 +69,8 @@ enum AutomationTrigger: string implements HasLabel
     case USER_CREATED = 'user.created';
     case USER_UPDATED = 'user.updated';
     case USER_DELETED = 'user.deleted';
+    case USER_ABSENT = 'user.absent';
+    case USER_CONSECUTIVE_ABSENCES = 'user.consecutive_absences';
     case USER_DAILY_REVIEW = 'user.daily_review';
     case CREDENTIAL_EXPIRING = 'credential.expiring';
     case CREDENTIAL_EXPIRED = 'credential.expired';
@@ -87,6 +89,8 @@ enum AutomationTrigger: string implements HasLabel
                 self::USER_CREATED->value => self::USER_CREATED->getLabel(),
                 self::USER_UPDATED->value => self::USER_UPDATED->getLabel(),
                 self::USER_DELETED->value => self::USER_DELETED->getLabel(),
+                self::USER_ABSENT->value => self::USER_ABSENT->getLabel(),
+                self::USER_CONSECUTIVE_ABSENCES->value => self::USER_CONSECUTIVE_ABSENCES->getLabel(),
             ],
             'Assignment Record' => [
                 self::ASSIGNMENT_RECORD_CREATED->value => self::ASSIGNMENT_RECORD_CREATED->getLabel(),
@@ -204,6 +208,8 @@ enum AutomationTrigger: string implements HasLabel
             self::USER_CREATED => 'User Created',
             self::USER_UPDATED => 'User Updated',
             self::USER_DELETED => 'User Deleted',
+            self::USER_ABSENT => 'Member Marked Absent',
+            self::USER_CONSECUTIVE_ABSENCES => 'Consecutive Absences Reached',
             self::USER_DAILY_REVIEW => 'User Daily Review',
             self::CREDENTIAL_EXPIRING => 'Credential Expiring',
             self::CREDENTIAL_EXPIRED => 'Credential Expired',
@@ -273,6 +279,8 @@ enum AutomationTrigger: string implements HasLabel
             self::USER_CREATED,
             self::USER_UPDATED,
             self::USER_DELETED,
+            self::USER_ABSENT,
+            self::USER_CONSECUTIVE_ABSENCES,
             self::USER_DAILY_REVIEW => User::class,
         };
     }
@@ -289,7 +297,7 @@ enum AutomationTrigger: string implements HasLabel
     }
 
     /**
-     * The additional model keys provided to scheduled triggers.
+     * The additional model keys a trigger provides beyond its model's own.
      *
      * @return array<string, mixed>
      */
@@ -315,6 +323,13 @@ enum AutomationTrigger: string implements HasLabel
             self::QUALIFICATION_RECORD_EXPIRED => [
                 'qualification_name' => 'Example Qualification',
                 'days_until_expiry' => 14,
+            ],
+            self::USER_ABSENT,
+            self::USER_CONSECUTIVE_ABSENCES => [
+                'after_action_report_id' => 1,
+                'evolution_id' => 1,
+                'evolution_name' => 'Example Evolution',
+                'consecutive_absences' => 3,
             ],
             default => [],
         };

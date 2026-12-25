@@ -52,6 +52,8 @@ enum WebhookEvent: string implements HasLabel
     case USER_CREATED = 'user.created';
     case USER_UPDATED = 'user.updated';
     case USER_DELETED = 'user.deleted';
+    case USER_ABSENT = 'user.absent';
+    case USER_CONSECUTIVE_ABSENCES = 'user.consecutive_absences';
 
     public function getLabel(): ?string
     {
