@@ -116,7 +116,7 @@ class ChainOfCommandService
     }
 
     /**
-     * Determine whether the member may act for the unit, as a leader or as staff.
+     * Determine whether the member may act for the unit, as leader or staff.
      */
     public static function canActFor(User $user, Unit $unit): bool
     {

@@ -72,7 +72,9 @@ class PositionResource extends BaseResource
                                     ->relationship('categories', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->where('resource', static::$model)),
                                 Toggle::make('leadership')
                                     ->label('Leadership Position')
-                                    ->helperText('Members holding this position lead their unit and sit above its sub-units.')
+                                    ->helperText(
+                                        'Members holding this position lead their unit and sit above its sub-units.',
+                                    )
                                     ->columnSpanFull(),
                                 RichEditor::make('description')
                                     ->extraInputAttributes(['style' => 'min-height: 10rem;'])
