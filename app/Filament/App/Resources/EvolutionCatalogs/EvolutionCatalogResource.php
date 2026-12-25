@@ -24,7 +24,7 @@ class EvolutionCatalogResource extends BaseResource
 {
     protected static ?string $model = EvolutionCatalog::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPath;
 
     protected static string|UnitEnum|null $navigationGroup = 'Operations';
 
