@@ -17,6 +17,7 @@ use App\Models\EventRegistration;
 use App\Models\User;
 use App\Services\EventOccurrenceService;
 use App\Services\EventRegistrationService;
+use App\Services\EvolutionService;
 use App\Services\ScheduleService;
 use App\Support\Brand;
 use Filament\Actions\Action;
@@ -304,7 +305,8 @@ class ViewEvent extends ViewRecord
                 ->visible(fn (): bool => filled($this->getExternalUrl())),
             AddToCalendarAction::make()
                 ->occurrence(fn (): ?OccurrenceData => $this->getSelectedOccurrence()),
-            TakeAttendanceAction::make(),
+            TakeAttendanceAction::make()
+                ->hidden(fn (): bool => EvolutionService::takesTheRoll($this->getEvent())),
             CheckInLinkAction::make(),
             EditAction::make(),
             DeleteAction::make(),

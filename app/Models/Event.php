@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 use function call_user_func;
@@ -224,6 +225,16 @@ class Event extends Model implements HasLabel
     public function occurrences(): HasMany
     {
         return $this->hasMany(EventOccurrence::class);
+    }
+
+    /**
+     * Get the evolution that decorates the event.
+     *
+     * @return HasOne<Evolution, $this>
+     */
+    public function evolution(): HasOne
+    {
+        return $this->hasOne(Evolution::class);
     }
 
     protected function hasPassed(): Attribute

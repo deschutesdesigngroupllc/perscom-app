@@ -36,8 +36,8 @@ It has four sections (Objective, Summary, Sustain, Improve) and a roll.
 
 **Absent.** Absent without leave. It counts toward consecutive absences.
 
-**Report mode.** Whether an evolution takes one AAR per participating unit or a single AAR for the
-whole evolution.
+**Report mode.** Whether an evolution takes one AAR per participating unit, a single AAR for the
+whole evolution, or no report at all.
 
 **Reviewed.** The state of an AAR after a leader above its author has read and accepted it.
 

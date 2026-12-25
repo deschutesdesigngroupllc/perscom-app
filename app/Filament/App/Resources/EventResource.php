@@ -21,6 +21,7 @@ use App\Models\Enums\NotificationInterval;
 use App\Models\Event;
 use App\Models\Schedule as ScheduleModel;
 use App\Models\User;
+use App\Services\EvolutionService;
 use App\Services\ScheduleService;
 use App\Services\UserSettingsService;
 use App\Settings\OrganizationSettings;
@@ -254,6 +255,8 @@ class EventResource extends BaseResource
                                     ->label('Create Training Records')
                                     ->helperText('Automatically create a training record for each member marked as attended.')
                                     ->default(false)
+                                    ->hidden(fn (?Event $record): bool => $record instanceof Event
+                                        && EvolutionService::isDecorated($record))
                                     ->columnSpanFull(),
                                 Toggle::make('notifications_enabled')
                                     ->live()
@@ -342,7 +345,8 @@ class EventResource extends BaseResource
             ])
             ->recordActions([
                 TakeAttendanceAction::make()
-                    ->visible(fn (Event $record): bool => $record->starts->isPast()),
+                    ->visible(fn (Event $record): bool => $record->starts->isPast()
+                        && ! EvolutionService::takesTheRoll($record)),
                 ViewAction::make(),
                 EditAction::make(),
                 ActionGroup::make([

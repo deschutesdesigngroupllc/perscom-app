@@ -7,35 +7,20 @@ namespace Tests\Feature\Tenant\Services;
 use App\Models\AssignmentRecord;
 use App\Models\Enums\AssignmentRecordType;
 use App\Models\Position;
-use App\Models\Slot;
-use App\Models\Unit;
-use App\Models\UnitSlot;
 use App\Models\User;
 use App\Services\ChainOfCommandService;
 use Tests\Feature\Tenant\TenantTestCase;
+use Tests\Traits\BuildsChainOfCommand;
 
 class ChainOfCommandServiceTest extends TenantTestCase
 {
-    protected Position $commander;
-
-    protected Position $rifleman;
-
-    protected Unit $battalion;
-
-    protected Unit $company;
-
-    protected Unit $platoon;
+    use BuildsChainOfCommand;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->commander = Position::factory()->createQuietly(['leadership' => true]);
-        $this->rifleman = Position::factory()->createQuietly();
-
-        $this->battalion = Unit::factory()->createQuietly();
-        $this->company = Unit::factory()->createQuietly(['parent_id' => $this->battalion->getKey()]);
-        $this->platoon = Unit::factory()->createQuietly(['parent_id' => $this->company->getKey()]);
+        $this->buildChainOfCommand();
     }
 
     public function test_a_position_is_not_a_leadership_position_by_default(): void
@@ -158,25 +143,5 @@ class ChainOfCommandServiceTest extends TenantTestCase
 
         $this->assertTrue(ChainOfCommandService::canActFor($staff, $this->battalion));
         $this->assertFalse(ChainOfCommandService::leadsOrIsAbove($staff, $this->battalion));
-    }
-
-    protected function unitSlot(Unit $unit, Position $position): UnitSlot
-    {
-        $slot = Slot::factory()->createQuietly(['position_id' => $position->getKey()]);
-
-        $unit->slots()->attach($slot);
-
-        return UnitSlot::query()
-            ->where('unit_id', $unit->getKey())
-            ->where('slot_id', $slot->getKey())
-            ->sole();
-    }
-
-    protected function member(Unit $unit, Position $position): User
-    {
-        return User::factory()->createQuietly([
-            'unit_id' => $unit->getKey(),
-            'position_id' => $position->getKey(),
-        ]);
     }
 }

@@ -77,8 +77,9 @@ evolution with no entry.
   catalog entry, so every drill night gets its own roll and reports.
 - An evolution names its participating units, sub-units included. Their members are invited to the
   event and expected on the roll.
-- An evolution picks its report mode: one AAR per participating unit, or a single AAR for the
-  whole evolution.
+- An evolution picks its report mode: one AAR per participating unit, a single AAR for the whole
+  evolution, or no report. An evolution with no report keeps the event's Take Attendance action,
+  and attendance recorded there creates the record the evolution produces.
 - An operation is optional. An evolution can stand alone and be grouped later.
 
 ### Leadership and the Chain of Command
@@ -218,7 +219,7 @@ The work ships as one release. Each step depends on the ones above it:
 | Operation               | Optional grouping                                           |
 | Catalog                 | Full templates; ad-hoc evolutions allowed                   |
 | Repeating events        | One evolution per occurrence, created automatically         |
-| AAR grain               | Per unit or whole evolution, chosen per evolution           |
+| AAR grain               | Per unit, whole evolution, or none, per evolution               |
 | AAR format              | Objective, Summary, Sustain, Improve, and the roll          |
 | Roll storage            | Writes through to event attendance; adds `excused`          |
 | Roll states             | Fixed: Present, Excused, Absent                             |

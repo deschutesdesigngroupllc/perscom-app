@@ -30,6 +30,17 @@ return new class extends OneTimeOperation
         'restore_any_evolution_catalog',
         'replicate_evolution_catalog',
         'reorder_evolution_catalog',
+        'view_any_evolution',
+        'view_evolution',
+        'create_evolution',
+        'update_evolution',
+        'delete_evolution',
+        'restore_evolution',
+        'force_delete_evolution',
+        'force_delete_any_evolution',
+        'restore_any_evolution',
+        'replicate_evolution',
+        'reorder_evolution',
     ];
 
     public function process(): void

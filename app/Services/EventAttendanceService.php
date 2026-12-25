@@ -148,13 +148,18 @@ class EventAttendanceService
 
     /**
      * Create a training record for an attended registration when the event is configured to do so.
-     * Returns null when no record is needed or one already exists for the user and occurrence.
+     * Returns null when no record is needed, one already exists for the user and occurrence, or the
+     * event is decorated, whose records come from the record that decorates it.
      */
     public static function createTrainingRecord(EventRegistration $registration): ?TrainingRecord
     {
         $event = $registration->event;
 
         if (! $event instanceof Event || ! $event->creates_training_record || $registration->status !== EventRegistrationStatus::ATTENDED) {
+            return null;
+        }
+
+        if (EvolutionService::isDecorated($event)) {
             return null;
         }
 

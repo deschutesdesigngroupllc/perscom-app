@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\Credentials\CredentialsController;
 use App\Http\Controllers\Api\Documents\DocumentsController;
 use App\Http\Controllers\Api\Events\EventsController;
 use App\Http\Controllers\Api\EvolutionCatalog\EvolutionCatalogController;
+use App\Http\Controllers\Api\Evolutions\EvolutionsController;
 use App\Http\Controllers\Api\Forms\FormsController;
 use App\Http\Controllers\Api\Groups\GroupsController;
 use App\Http\Controllers\Api\Issuers\IssuersController;
@@ -72,6 +73,12 @@ class ApiResourceRegistry
                 EvolutionCatalogController::class,
                 'Pre-defined evolutions, with the record, competencies and credentials each one grants.',
                 'view:evolutioncatalog',
+            ),
+            'evolutions' => static::entry(
+                'evolutions',
+                EvolutionsController::class,
+                'Dated activities scheduled for units, each decorating one event.',
+                'view:evolution',
             ),
             'calendars' => static::entry('calendars', CalendarsController::class, 'Calendars that group events.', 'view:calendar'),
             'announcements' => static::entry('announcements', AnnouncementsController::class, 'Organization announcements.', 'view:announcement'),

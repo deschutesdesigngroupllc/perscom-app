@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\Events\EventsRegistrationsController;
 use App\Http\Controllers\Api\EvolutionCatalog\EvolutionCatalogCompetenciesController;
 use App\Http\Controllers\Api\EvolutionCatalog\EvolutionCatalogController;
 use App\Http\Controllers\Api\EvolutionCatalog\EvolutionCatalogCredentialsController;
+use App\Http\Controllers\Api\Evolutions\EvolutionsController;
 use App\Http\Controllers\Api\Forms\FormsController;
 use App\Http\Controllers\Api\Forms\FormsFieldsController;
 use App\Http\Controllers\Api\Forms\FormsSubmissionsController;
@@ -167,6 +168,8 @@ Route::group([
             EvolutionCatalogCompetenciesController::class,
         );
         Orion::belongsToManyResource('evolution-catalog', 'credentials', EvolutionCatalogCredentialsController::class);
+
+        Orion::resource('evolutions', EvolutionsController::class);
 
         Orion::resource('forms', FormsController::class);
         Orion::hasManyResource('forms', 'submissions', FormsSubmissionsController::class);
