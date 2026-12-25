@@ -10,6 +10,7 @@ use App\Filament\App\Resources\Evolutions\Pages\EditEvolution;
 use App\Filament\App\Resources\Evolutions\Pages\ListEvolutions;
 use App\Filament\App\Resources\Evolutions\Pages\ViewEvolution;
 use App\Filament\App\Resources\Evolutions\Schemas\EvolutionForm;
+use App\Models\AfterActionReport;
 use App\Models\Calendar;
 use App\Models\Enums\EvolutionRecordType;
 use App\Models\Enums\EvolutionReportMode;
@@ -227,6 +228,40 @@ class EvolutionResourceTest extends TenantTestCase
         $this->assertSame('2027-02-01 19:00:00', $evolution->event->starts->toDateTimeString());
         $this->assertSame(EvolutionReportMode::NONE, $evolution->report_mode);
         $this->assertSame([$this->company->getKey()], $evolution->units->modelKeys());
+    }
+
+    public function test_the_record_produced_is_locked_once_a_report_is_submitted(): void
+    {
+        $evolution = Evolution::factory()->forUnits($this->platoon)->createQuietly([
+            'record_type' => EvolutionRecordType::TRAINING,
+            'record_text' => 'As submitted.',
+        ]);
+        AfterActionReport::factory()->for($evolution)->forUnit($this->platoon)->submitted()->createQuietly();
+        $this->actingAs($this->member($this->company, $this->commander));
+
+        Livewire::test(EditEvolution::class, ['record' => $evolution->getKey()])
+            ->assertFormFieldDisabled('record_type')
+            ->assertFormFieldDisabled('record_text')
+            ->assertSee('Set by the first report submitted for this evolution.')
+            ->fillForm(['objective' => 'A new objective.'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $evolution->refresh();
+
+        $this->assertSame('A new objective.', $evolution->objective);
+        $this->assertSame(EvolutionRecordType::TRAINING, $evolution->record_type);
+        $this->assertSame('As submitted.', $evolution->record_text);
+    }
+
+    public function test_the_record_produced_can_be_edited_before_a_report_is_submitted(): void
+    {
+        $evolution = Evolution::factory()->forUnits($this->platoon)->createQuietly();
+        AfterActionReport::factory()->for($evolution)->forUnit($this->platoon)->createQuietly();
+        $this->actingAs($this->member($this->company, $this->commander));
+
+        Livewire::test(EditEvolution::class, ['record' => $evolution->getKey()])
+            ->assertFormFieldEnabled('record_type');
     }
 
     public function test_the_admin_role_is_seeded_with_the_evolution_permissions(): void

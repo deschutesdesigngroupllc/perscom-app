@@ -7,9 +7,12 @@ namespace Tests\Feature\Tenant\Http\Controllers\Api;
 use App\Http\Controllers\Api\CombatRecords\CombatRecordsController;
 use App\Models\CombatRecord;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Tests\Traits\RefusesEvolutionAssignment;
 
 class CombatRecordTest extends ApiResourceTestCase
 {
+    use RefusesEvolutionAssignment;
+
     public function endpoint(): string
     {
         return 'combat-records';

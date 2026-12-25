@@ -28,8 +28,8 @@ class DerivedRecordService
     /**
      * Give each member marked Present the record the evolution produces.
      *
-     * Members marked otherwise lose the record the evolution gave them. Only a submitted report
-     * produces records.
+     * Members marked otherwise lose the record the evolution gave them. A draft produces no
+     * records.
      *
      * @throws Throwable when a record cannot be saved
      */
@@ -37,7 +37,7 @@ class DerivedRecordService
     {
         $evolution = $report->evolution()->first();
 
-        if (! $evolution instanceof Evolution || $report->status !== AfterActionReportStatus::SUBMITTED) {
+        if (! $evolution instanceof Evolution || $report->isDraft()) {
             return;
         }
 
@@ -54,6 +54,14 @@ class DerivedRecordService
                 static::remove($evolution, (int) $entry->user_id);
             });
         });
+    }
+
+    /**
+     * Take back the record the evolution gave a member taken off its roll.
+     */
+    public static function forget(Evolution $evolution, int $userId): void
+    {
+        static::remove($evolution, $userId);
     }
 
     /**
@@ -114,7 +122,7 @@ class DerivedRecordService
     {
         return AfterActionReport::query()
             ->where('evolution_id', $evolution->getKey())
-            ->where('status', AfterActionReportStatus::SUBMITTED)
+            ->where('status', '!=', AfterActionReportStatus::DRAFT)
             ->exists();
     }
 

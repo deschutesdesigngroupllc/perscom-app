@@ -14,6 +14,18 @@ class AfterActionReportRequest extends Request
     /**
      * @return array<string, string|array<int, string|Enum>>
      */
+    public function rules(): array
+    {
+        return match ($this->route()?->getActionMethod()) {
+            'review' => ['comment' => 'nullable|string|max:65535'],
+            'returnForCorrection' => ['reason' => 'required|string|max:65535'],
+            default => parent::rules(),
+        };
+    }
+
+    /**
+     * @return array<string, string|array<int, string|Enum>>
+     */
     public function commonRules(): array
     {
         return [

@@ -39,9 +39,13 @@ class AfterActionReportsController extends Controller
     public function includes(): array
     {
         return [
+            'amendments',
+            'amendments.*',
             'author',
             'evolution',
             'evolution.*',
+            'returnedBy',
+            'reviewedBy',
             'roll',
             'roll.*',
             'submittedBy',
@@ -82,16 +86,7 @@ class AfterActionReportsController extends Controller
      */
     public function submit(AfterActionReportRequest $request, int|string ...$args): JsonResource
     {
-        $this->authorize('update', [AfterActionReport::class]);
-
-        $requestedRelations = $this->relationsResolver->requestedRelations($request);
-
-        /** @var AfterActionReport $report */
-        $report = $this->runFetchQuery(
-            $request,
-            $this->buildFetchQuery($request, $requestedRelations),
-            $this->keyResolver->resolveStandardOperationKey($request, $args),
-        );
+        [$report, $requestedRelations] = $this->reportFor($request, $args);
 
         $actor = $this->actor();
 
@@ -100,6 +95,40 @@ class AfterActionReportsController extends Controller
         }
 
         AfterActionReportService::submit($actor, $report);
+
+        return $this->entityResponse($report->fresh($requestedRelations) ?? $report);
+    }
+
+    /**
+     * Mark the submitted report Reviewed, with an optional comment.
+     *
+     * @throws AccessDeniedHttpException when the member may not review the report
+     * @throws AfterActionReportException when the report is not submitted
+     */
+    public function review(AfterActionReportRequest $request, int|string ...$args): JsonResource
+    {
+        [$report, $requestedRelations] = $this->reportFor($request, $args);
+
+        $actor = $this->reviewer($report);
+
+        AfterActionReportService::review($actor, $report, $request->string('comment')->toString());
+
+        return $this->entityResponse($report->fresh($requestedRelations) ?? $report);
+    }
+
+    /**
+     * Return the report to its author for correction, with the reason.
+     *
+     * @throws AccessDeniedHttpException when the member may not return the report
+     * @throws AfterActionReportException when the report is neither submitted nor reviewed
+     */
+    public function returnForCorrection(AfterActionReportRequest $request, int|string ...$args): JsonResource
+    {
+        [$report, $requestedRelations] = $this->reportFor($request, $args);
+
+        $actor = $this->reviewer($report);
+
+        AfterActionReportService::returnForCorrection($actor, $report, $request->string('reason')->toString());
 
         return $this->entityResponse($report->fresh($requestedRelations) ?? $report);
     }
@@ -147,27 +176,23 @@ class AfterActionReportsController extends Controller
     }
 
     /**
-     * Save the sections and the roll of the draft.
+     * Save the sections and the roll of a draft, or amend a submitted report.
      *
      * @throws AccessDeniedHttpException when the member may not change the report
-     * @throws AfterActionReportException when the report is no longer a draft
+     * @throws AfterActionReportException when the roll of a submitted report is left unmarked
      * @throws Throwable when the report cannot be saved
      */
-    protected function beforeUpdate(Request $request, Model $entity): ?JsonResource
+    protected function beforeUpdate(Request $request, Model $entity): ?JsonResponse
     {
         if (! $entity instanceof AfterActionReport) {
             return null;
         }
 
-        if (! $entity->isDraft()) {
-            throw AfterActionReportException::notADraft();
-        }
-
-        if (! $this->actor()->can('update', $entity)) {
+        if (! $this->actor()->can($entity->isDraft() ? 'update' : 'amend', $entity)) {
             throw new AccessDeniedHttpException('Only a leader of the unit or its chain can change this report.');
         }
 
-        return $this->entityResponse($this->saveFromRequest($request, $entity));
+        return $this->entityResponse($this->saveFromRequest($request, $entity))->response();
     }
 
     /**
@@ -183,9 +208,12 @@ class AfterActionReportsController extends Controller
     }
 
     /**
-     * Save what the request names, leaving the rest of the draft as it is.
+     * Save what the request names, leaving the rest of the report as it is.
      *
-     * @throws AfterActionReportException when the report is no longer a draft
+     * A report that is no longer a draft is amended.
+     *
+     * @throws AccessDeniedHttpException when the token does not belong to a member
+     * @throws AfterActionReportException when the roll of a submitted report is left unmarked
      * @throws Throwable when the report cannot be saved
      */
     protected function saveFromRequest(Request $request, AfterActionReport $report): AfterActionReport
@@ -200,14 +228,53 @@ class AfterActionReportsController extends Controller
 
         /** @var array<int, RollState|string|null> $states */
         $states = $roll->all();
+        $sections = Arr::only($request->safe()->all(), AfterActionReport::SECTIONS);
 
-        $report = AfterActionReportService::save(
-            $report,
-            Arr::only($request->safe()->all(), AfterActionReport::SECTIONS),
-            $states,
-        );
+        $report = $report->isDraft()
+            ? AfterActionReportService::save($report, $sections, $states)
+            : AfterActionReportService::amend($this->actor(), $report, $sections, $states);
 
         return $report->fresh($this->relationsResolver->requestedRelations($request)) ?? $report;
+    }
+
+    /**
+     * Fetch the report the request names, with the relations it asks for.
+     *
+     * @param  array<int, int|string>  $args
+     * @return array{0: AfterActionReport, 1: array<int, string>}
+     */
+    protected function reportFor(AfterActionReportRequest $request, array $args): array
+    {
+        $this->authorize('update', [AfterActionReport::class]);
+
+        $requestedRelations = $this->relationsResolver->requestedRelations($request);
+
+        /** @var AfterActionReport $report */
+        $report = $this->runFetchQuery(
+            $request,
+            $this->buildFetchQuery($request, $requestedRelations),
+            $this->keyResolver->resolveStandardOperationKey($request, $args),
+        );
+
+        return [$report, $requestedRelations];
+    }
+
+    /**
+     * Get the member of the token, who must be allowed to review the report.
+     *
+     * @throws AccessDeniedHttpException when the member may not review or return the report
+     */
+    protected function reviewer(AfterActionReport $report): User
+    {
+        $actor = $this->actor();
+
+        if (! AfterActionReportService::canReview($actor, $report)) {
+            throw new AccessDeniedHttpException(
+                'Only a leader above the unit that filed this report, or staff, can review or return it.',
+            );
+        }
+
+        return $actor;
     }
 
     /**
@@ -241,8 +308,13 @@ class AfterActionReportsController extends Controller
             'sustain',
             'improve',
             'status',
+            'review_comment',
             'submitted_by_id',
             'submitted_at',
+            'reviewed_by_id',
+            'reviewed_at',
+            'returned_by_id',
+            'returned_at',
             'created_at',
             'updated_at',
         ];

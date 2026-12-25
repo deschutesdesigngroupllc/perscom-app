@@ -36,6 +36,13 @@ class AfterActionReportExporter extends Exporter
             ExportColumn::make('submittedBy.name')
                 ->label('Submitted By'),
             ExportColumn::make('submitted_at'),
+            ExportColumn::make('reviewedBy.name')
+                ->label('Reviewed By'),
+            ExportColumn::make('reviewed_at'),
+            ExportColumn::make('returnedBy.name')
+                ->label('Returned By'),
+            ExportColumn::make('returned_at'),
+            ExportColumn::make('review_comment'),
             ExportColumn::make('created_at'),
             ExportColumn::make('updated_at'),
         ];

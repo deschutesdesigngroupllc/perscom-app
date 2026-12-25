@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Filament\App\Resources\AfterActionReports\Pages;
 
+use App\Filament\App\Resources\AfterActionReports\Actions\AmendReportAction;
+use App\Filament\App\Resources\AfterActionReports\Actions\MarkReviewedAction;
+use App\Filament\App\Resources\AfterActionReports\Actions\ReturnForCorrectionAction;
 use App\Filament\App\Resources\AfterActionReports\AfterActionReportResource;
 use App\Filament\App\Resources\Evolutions\EvolutionResource;
 use App\Models\AfterActionReport;
@@ -24,6 +27,9 @@ class ViewAfterActionReport extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            MarkReviewedAction::make(),
+            ReturnForCorrectionAction::make(),
+            AmendReportAction::make(),
             Action::make('openEvolution')
                 ->label('Open Evolution')
                 ->icon(Heroicon::OutlinedFlag)

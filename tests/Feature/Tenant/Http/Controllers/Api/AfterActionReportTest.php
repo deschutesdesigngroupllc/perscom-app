@@ -12,8 +12,10 @@ use App\Models\Enums\RollState;
 use App\Models\Evolution;
 use App\Models\User;
 use Database\Factories\AfterActionReportFactory;
+use Generator;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Arr;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Traits\BuildsChainOfCommand;
 
 use function sprintf;
@@ -25,6 +27,15 @@ class AfterActionReportTest extends ApiResourceTestCase
     protected ?User $staffMember = null;
 
     protected ?Evolution $evolution = null;
+
+    /**
+     * @return Generator<string, array{string}>
+     */
+    public static function reviewEndpoints(): Generator
+    {
+        yield 'review' => ['review'];
+        yield 'return' => ['return'];
+    }
 
     public function beforeAssertDatabaseHas(array &$data): void
     {
@@ -251,15 +262,181 @@ class AfterActionReportTest extends ApiResourceTestCase
             ->assertJsonPath('error.type', 'AfterActionReportException');
     }
 
-    public function test_a_submitted_report_cannot_be_changed(): void
+    public function test_updating_a_draft_marks_its_roll(): void
     {
-        $report = AfterActionReport::factory()->submitted()->createQuietly(['summary' => 'As submitted.']);
+        $this->chain();
+        $leader = $this->member($this->platoon, $this->commander);
+        $report = $this->reportFor($leader, null)->createQuietly();
 
-        $this->withToken($this->apiKey('update:afteractionreport'))
+        $this->withToken($this->apiKey('update:afteractionreport', $leader))
+            ->patchJson(sprintf('/after-action-reports/%s', $report->getKey()), [
+                'roll' => [['user_id' => $leader->getKey(), 'state' => RollState::EXCUSED->value]],
+            ])
+            ->assertSuccessful()
+            ->assertJsonPath('data.status', AfterActionReportStatus::DRAFT->value);
+
+        $this->assertDatabaseHas('after_action_report_rolls', [
+            'after_action_report_id' => $report->getKey(),
+            'user_id' => $leader->getKey(),
+            'state' => RollState::EXCUSED->value,
+        ]);
+    }
+
+    public function test_changing_a_submitted_report_amends_it(): void
+    {
+        $this->chain();
+        $leader = $this->member($this->platoon, $this->commander);
+        $rifleman = $this->member($this->platoon, $this->rifleman);
+        $report = $this->reportFor($rifleman, RollState::ABSENT)->submitted($leader)->createQuietly([
+            'summary' => 'As submitted.',
+        ]);
+
+        $this->withToken($this->apiKey('update:afteractionreport', $leader))
+            ->patchJson(sprintf('/after-action-reports/%s?include=amendments,roll', $report->getKey()), [
+                'summary' => 'Corrected.',
+                'roll' => [['user_id' => $rifleman->getKey(), 'state' => RollState::PRESENT->value]],
+            ])
+            ->assertSuccessful()
+            ->assertJsonPath('data.summary', 'Corrected.')
+            ->assertJsonPath('data.status', AfterActionReportStatus::SUBMITTED->value)
+            ->assertJsonCount(1, 'data.amendments')
+            ->assertJsonPath('data.amendments.0.user_id', $leader->getKey())
+            ->assertJsonPath('data.amendments.0.changeset.sections', ['summary']);
+
+        $this->assertDatabaseHas('events_registrations', [
+            'event_id' => $report->evolution->event_id,
+            'user_id' => $rifleman->getKey(),
+            'status' => EventRegistrationStatus::ATTENDED->value,
+        ]);
+    }
+
+    public function test_amending_a_returned_report_submits_it_again(): void
+    {
+        $this->chain();
+        $leader = $this->member($this->platoon, $this->commander);
+        $report = $this->reportFor($leader)->returned()->createQuietly();
+
+        $this->withToken($this->apiKey('update:afteractionreport', $leader))
+            ->patchJson(sprintf('/after-action-reports/%s', $report->getKey()), ['summary' => 'Corrected.'])
+            ->assertSuccessful()
+            ->assertJsonPath('data.status', AfterActionReportStatus::SUBMITTED->value);
+    }
+
+    public function test_a_member_who_cannot_act_for_the_unit_cannot_amend_its_report(): void
+    {
+        $this->chain();
+        $author = $this->member($this->platoon, $this->rifleman);
+        $report = $this->reportFor($author)->submitted()->createQuietly([
+            'author_id' => $author->getKey(),
+            'summary' => 'As submitted.',
+        ]);
+
+        $this->withToken($this->apiKey('update:afteractionreport', $author))
             ->patchJson(sprintf('/after-action-reports/%s', $report->getKey()), ['summary' => 'Changed.'])
-            ->assertUnprocessable();
+            ->assertForbidden();
 
         $this->assertSame('As submitted.', $report->refresh()->summary);
+    }
+
+    public function test_an_amended_roll_must_stay_fully_marked(): void
+    {
+        $this->chain();
+        $leader = $this->member($this->platoon, $this->commander);
+        $report = $this->reportFor($leader)->submitted($leader)->createQuietly();
+
+        $this->withToken($this->apiKey('update:afteractionreport', $leader))
+            ->patchJson(sprintf('/after-action-reports/%s', $report->getKey()), [
+                'roll' => [['user_id' => $leader->getKey(), 'state' => null]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.type', 'AfterActionReportException');
+    }
+
+    public function test_a_leader_above_the_unit_reviews_a_report(): void
+    {
+        $this->chain();
+        $author = $this->member($this->platoon, $this->commander);
+        $companyLeader = $this->member($this->company, $this->commander);
+        $report = $this->reportFor($author)->submitted($author)->createQuietly(['author_id' => $author->getKey()]);
+
+        $this->withToken($this->apiKey('update:afteractionreport', $companyLeader))
+            ->postJson(
+                sprintf('/after-action-reports/%s/review?include=reviewedBy', $report->getKey()),
+                ['comment' => 'Good work on the range.'],
+            )
+            ->assertSuccessful()
+            ->assertJsonPath('data.status', AfterActionReportStatus::REVIEWED->value)
+            ->assertJsonPath('data.review_comment', 'Good work on the range.')
+            ->assertJsonPath('data.reviewed_by_id', $companyLeader->getKey())
+            ->assertJsonPath('data.reviewed_by.id', $companyLeader->getKey());
+    }
+
+    public function test_a_leader_above_the_unit_returns_a_report_for_correction(): void
+    {
+        $this->chain();
+        $author = $this->member($this->platoon, $this->commander);
+        $companyLeader = $this->member($this->company, $this->commander);
+        $report = $this->reportFor($author)->submitted($author)->createQuietly(['author_id' => $author->getKey()]);
+
+        $this->withToken($this->apiKey('update:afteractionreport', $companyLeader))
+            ->postJson(
+                sprintf('/after-action-reports/%s/return', $report->getKey()),
+                ['reason' => 'The roll is missing a member.'],
+            )
+            ->assertSuccessful()
+            ->assertJsonPath('data.status', AfterActionReportStatus::RETURNED->value)
+            ->assertJsonPath('data.review_comment', 'The roll is missing a member.')
+            ->assertJsonPath('data.returned_by_id', $companyLeader->getKey());
+    }
+
+    public function test_returning_a_report_needs_a_reason(): void
+    {
+        $report = AfterActionReport::factory()->submitted()->createQuietly();
+
+        $this->withToken($this->apiKey('update:afteractionreport'))
+            ->postJson(sprintf('/after-action-reports/%s/return', $report->getKey()))
+            ->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['errors' => ['reason']]]);
+
+        $this->assertSame(AfterActionReportStatus::SUBMITTED, $report->refresh()->status);
+    }
+
+    #[DataProvider('reviewEndpoints')]
+    public function test_a_report_cannot_be_reviewed_or_returned_without_the_update_scope(string $endpoint): void
+    {
+        $report = AfterActionReport::factory()->submitted()->createQuietly();
+
+        $this->withToken($this->apiKey('view:afteractionreport'))
+            ->postJson(sprintf('/after-action-reports/%s/%s', $report->getKey(), $endpoint), ['reason' => 'Why.'])
+            ->assertForbidden();
+
+        $this->assertSame(AfterActionReportStatus::SUBMITTED, $report->refresh()->status);
+    }
+
+    #[DataProvider('reviewEndpoints')]
+    public function test_the_author_cannot_review_or_return_their_own_report(string $endpoint): void
+    {
+        $this->chain();
+        $author = $this->member($this->platoon, $this->commander);
+        $report = $this->reportFor($author)->submitted($author)->createQuietly(['author_id' => $author->getKey()]);
+
+        $this->withToken($this->apiKey('update:afteractionreport', $author))
+            ->postJson(sprintf('/after-action-reports/%s/%s', $report->getKey(), $endpoint), ['reason' => 'Why.'])
+            ->assertForbidden();
+
+        $this->assertSame(AfterActionReportStatus::SUBMITTED, $report->refresh()->status);
+    }
+
+    #[DataProvider('reviewEndpoints')]
+    public function test_a_draft_cannot_be_reviewed_or_returned(string $endpoint): void
+    {
+        $this->withToken($this->apiKey('update:afteractionreport'))
+            ->postJson(
+                sprintf('/after-action-reports/%s/%s', $this->factory->getKey(), $endpoint),
+                ['reason' => 'Why.'],
+            )
+            ->assertUnprocessable()
+            ->assertJsonPath('error.type', 'AfterActionReportException');
     }
 
     protected function apiKey(array|string $scopes = ['view:user'], ?User $user = null): string

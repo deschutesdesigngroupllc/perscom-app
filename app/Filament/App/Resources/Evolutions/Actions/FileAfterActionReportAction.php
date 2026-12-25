@@ -5,38 +5,34 @@ declare(strict_types=1);
 namespace App\Filament\App\Resources\Evolutions\Actions;
 
 use App\Exceptions\AfterActionReportException;
+use App\Filament\App\Resources\AfterActionReports\Actions\Concerns\HandlesReportRefusals;
+use App\Filament\App\Resources\AfterActionReports\Schemas\AfterActionReportForm;
 use App\Models\AfterActionReport;
 use App\Models\AfterActionReportRoll;
 use App\Models\Enums\EvolutionRecordType;
 use App\Models\Enums\EvolutionReportMode;
-use App\Models\Enums\RollState;
 use App\Models\Evolution;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\AfterActionReportService;
 use App\Services\DerivedRecordService;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
-use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Throwable;
 
-use function sprintf;
-
 class FileAfterActionReportAction extends Action
 {
+    use HandlesReportRefusals;
+
     /**
      * The fields that say which record the evolution produces.
      *
@@ -75,26 +71,7 @@ class FileAfterActionReportAction extends Action
                         ->except(['unit_id', ...static::RECORD_FIELDS])
                         ->each(fn (mixed $value, string $field): mixed => $set($field, $value));
                 }),
-            Textarea::make('objective')
-                ->helperText('What the evolution set out to achieve.')
-                ->nullable()
-                ->rows(3)
-                ->maxLength(65535),
-            Textarea::make('summary')
-                ->helperText('What happened, in the order it happened.')
-                ->nullable()
-                ->rows(5)
-                ->maxLength(65535),
-            Textarea::make('sustain')
-                ->helperText('What went well and should be repeated.')
-                ->nullable()
-                ->rows(3)
-                ->maxLength(65535),
-            Textarea::make('improve')
-                ->helperText('What should change next time.')
-                ->nullable()
-                ->rows(3)
-                ->maxLength(65535),
+            ...AfterActionReportForm::sections(),
             ToggleButtons::make('record_type')
                 ->label('Record Produced')
                 ->helperText(fn (Evolution $record): string => static::recordIsLocked($record)
@@ -114,39 +91,7 @@ class FileAfterActionReportAction extends Action
                 ->maxLength(65535)
                 ->visible(fn (Get $get): bool => static::producesRecord($get))
                 ->disabled(fn (Evolution $record): bool => static::recordIsLocked($record)),
-            Repeater::make('roll')
-                ->helperText('Mark each member Present, Excused, or Absent before submitting.')
-                ->table([
-                    TableColumn::make('Member'),
-                    TableColumn::make('Status'),
-                ])
-                ->compact()
-                ->schema([
-                    Hidden::make('expected')
-                        ->default(false),
-                    Select::make('user_id')
-                        ->label('Member')
-                        ->options(fn (): array => static::memberOptions())
-                        ->searchable()
-                        ->required()
-                        ->distinct()
-                        ->disabled(fn (Get $get): bool => $get->boolean('expected'))
-                        ->dehydrated(),
-                    ToggleButtons::make('state')
-                        ->label('Status')
-                        ->options(RollState::class)
-                        ->inline(),
-                ])
-                ->addActionLabel('Add Member')
-                ->reorderable(false)
-                ->deleteAction(fn (Action $action): Action => $action->hidden(
-                    fn (array $arguments, Repeater $component): bool => (bool) data_get(
-                        $component->getRawState(),
-                        sprintf('%s.expected', $arguments['item'] ?? ''),
-                        false,
-                    ),
-                ))
-                ->defaultItems(0),
+            AfterActionReportForm::roll(),
         ]);
 
         $this->extraModalFooterActions([
@@ -156,8 +101,8 @@ class FileAfterActionReportAction extends Action
                 ->requiresConfirmation()
                 ->modalHeading('Submit After-Action Report')
                 ->modalDescription(
-                    'The roll is recorded as attendance, the next leader up is notified, and the report can no '
-                    .'longer be changed.',
+                    'The roll is recorded as attendance, the next leader up is notified, and later changes are '
+                    .'logged as amendments.',
                 )
                 ->modalSubmitActionLabel('Submit')
                 ->cancelParentActions()
@@ -254,20 +199,12 @@ class FileAfterActionReportAction extends Action
             ])->all()
             : $expected;
 
-        $names = User::query()->whereKey(array_keys($roll))->orderBy('name')->orderBy('id')->pluck('name', 'id');
-
         return [
             'unit_id' => $unit?->getKey(),
             'objective' => $evolution->objective,
             ...$evolution->only(static::RECORD_FIELDS),
             ...($report?->only(AfterActionReport::SECTIONS) ?? []),
-            'roll' => $names->keys()
-                ->map(fn (int $userId): array => [
-                    'user_id' => $userId,
-                    'state' => $roll[$userId] ?? null,
-                    'expected' => Arr::has($expected, $userId),
-                ])
-                ->all(),
+            'roll' => AfterActionReportForm::rollRows($roll, array_keys($expected)),
         ];
     }
 
@@ -303,10 +240,7 @@ class FileAfterActionReportAction extends Action
         return AfterActionReportService::save(
             $report,
             Arr::only($data, AfterActionReport::SECTIONS),
-            collect(data_get($data, 'roll', []))
-                ->filter(fn (array $entry): bool => filled($entry['user_id'] ?? null))
-                ->mapWithKeys(fn (array $entry): array => [(int) $entry['user_id'] => $entry['state'] ?? null])
-                ->all(),
+            AfterActionReportForm::rollFrom($data),
         );
     }
 
@@ -323,50 +257,5 @@ class FileAfterActionReportAction extends Action
         $type = $get->enum('record_type', EvolutionRecordType::class, isNullable: true);
 
         return $type instanceof EvolutionRecordType && $type !== EvolutionRecordType::NONE;
-    }
-
-    /**
-     * Run the callback, telling the member why a report was refused.
-     *
-     * @param  callable(): void  $callback
-     *
-     * @throws Halt when the report is refused
-     * @throws Throwable when the report cannot be saved
-     */
-    protected static function run(string $title, callable $callback): void
-    {
-        try {
-            $callback();
-        } catch (AfterActionReportException $exception) {
-            Notification::make()
-                ->title($title)
-                ->body($exception->getMessage())
-                ->danger()
-                ->send();
-
-            throw new Halt;
-        }
-    }
-
-    /**
-     * @throws Halt when nobody is signed in
-     */
-    protected static function user(): User
-    {
-        $user = Auth::user();
-
-        if (! $user instanceof User) {
-            throw new Halt;
-        }
-
-        return $user;
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    protected static function memberOptions(): array
-    {
-        return once(fn (): array => User::query()->orderBy('name')->pluck('name', 'id')->all());
     }
 }

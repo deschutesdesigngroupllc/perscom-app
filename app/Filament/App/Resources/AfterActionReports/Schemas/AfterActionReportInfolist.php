@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Filament\App\Resources\AfterActionReports\Schemas;
 
 use App\Models\AfterActionReport;
+use App\Models\AfterActionReportAmendment;
 use App\Models\AfterActionReportRoll;
+use App\Models\Enums\AfterActionReportStatus;
 use App\Models\Enums\RollState;
 use App\Services\UserSettingsService;
 use Carbon\CarbonInterface;
@@ -81,6 +83,56 @@ class AfterActionReportInfolist
                                 TextEntry::make('totals')
                                     ->state(fn (AfterActionReport $record): string => static::totals($record)),
                             ]),
+                        Tab::make('Review')
+                            ->icon(Heroicon::OutlinedCheckBadge)
+                            ->columns()
+                            ->visible(fn (AfterActionReport $record): bool => static::isReviewed($record)
+                                || static::isReturned($record))
+                            ->schema([
+                                TextEntry::make('reviewedBy.name')
+                                    ->placeholder('None')
+                                    ->visible(fn (AfterActionReport $record): bool => static::isReviewed($record)),
+                                TextEntry::make('reviewed_at')
+                                    ->dateTime()
+                                    ->placeholder('None')
+                                    ->visible(fn (AfterActionReport $record): bool => static::isReviewed($record)),
+                                TextEntry::make('returnedBy.name')
+                                    ->placeholder('None')
+                                    ->visible(fn (AfterActionReport $record): bool => static::isReturned($record)),
+                                TextEntry::make('returned_at')
+                                    ->dateTime()
+                                    ->placeholder('None')
+                                    ->visible(fn (AfterActionReport $record): bool => static::isReturned($record)),
+                                TextEntry::make('review_comment')
+                                    ->label(fn (AfterActionReport $record): string => static::isReturned($record)
+                                        ? 'Reason'
+                                        : 'Comment')
+                                    ->placeholder('None')
+                                    ->columnSpanFull(),
+                            ]),
+                        Tab::make('Amendments')
+                            ->icon(Heroicon::OutlinedPencilSquare)
+                            ->visible(fn (AfterActionReport $record): bool => ! $record->isDraft())
+                            ->schema([
+                                RepeatableEntry::make('amendments')
+                                    ->hiddenLabel()
+                                    ->placeholder('This report has not been amended')
+                                    ->table([
+                                        TableColumn::make('Amended By'),
+                                        TableColumn::make('Amended At'),
+                                        TableColumn::make('Changes'),
+                                    ])
+                                    ->schema([
+                                        TextEntry::make('user.name')
+                                            ->placeholder('Unknown'),
+                                        TextEntry::make('created_at')
+                                            ->dateTime(),
+                                        TextEntry::make('changes')
+                                            ->state(fn (AfterActionReportAmendment $record): array => $record
+                                                ->describe())
+                                            ->listWithLineBreaks(),
+                                    ]),
+                            ]),
                         Tab::make('Details')
                             ->icon(Heroicon::OutlinedInformationCircle)
                             ->columns()
@@ -97,6 +149,16 @@ class AfterActionReportInfolist
                             ]),
                     ]),
             ]);
+    }
+
+    protected static function isReviewed(AfterActionReport $record): bool
+    {
+        return $record->status === AfterActionReportStatus::REVIEWED;
+    }
+
+    protected static function isReturned(AfterActionReport $record): bool
+    {
+        return $record->status === AfterActionReportStatus::RETURNED;
     }
 
     /**

@@ -9,6 +9,7 @@ use Filament\Support\Contracts\HasLabel;
 enum WebhookEvent: string implements HasLabel
 {
     case AFTER_ACTION_REPORT_SUBMITTED = 'afteractionreport.submitted';
+    case AFTER_ACTION_REPORT_REVIEWED = 'afteractionreport.reviewed';
     case ASSIGNMENT_RECORD_CREATED = 'assignmentrecord.created';
     case ASSIGNMENT_RECORD_UPDATED = 'assignmentrecord.updated';
     case ASSIGNMENT_RECORD_DELETED = 'assignmentrecord.deleted';

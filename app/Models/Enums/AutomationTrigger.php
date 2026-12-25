@@ -30,6 +30,7 @@ use function in_array;
 enum AutomationTrigger: string implements HasLabel
 {
     case AFTER_ACTION_REPORT_SUBMITTED = 'afteractionreport.submitted';
+    case AFTER_ACTION_REPORT_REVIEWED = 'afteractionreport.reviewed';
     case ASSIGNMENT_RECORD_CREATED = 'assignmentrecord.created';
     case ASSIGNMENT_RECORD_UPDATED = 'assignmentrecord.updated';
     case ASSIGNMENT_RECORD_DELETED = 'assignmentrecord.deleted';
@@ -124,6 +125,7 @@ enum AutomationTrigger: string implements HasLabel
             ],
             'After-Action Report' => [
                 self::AFTER_ACTION_REPORT_SUBMITTED->value => self::AFTER_ACTION_REPORT_SUBMITTED->getLabel(),
+                self::AFTER_ACTION_REPORT_REVIEWED->value => self::AFTER_ACTION_REPORT_REVIEWED->getLabel(),
             ],
             'Calendar' => [
                 self::CALENDAR_CREATED->value => self::CALENDAR_CREATED->getLabel(),
@@ -163,6 +165,7 @@ enum AutomationTrigger: string implements HasLabel
     {
         return match ($this) {
             self::AFTER_ACTION_REPORT_SUBMITTED => 'After-Action Report Submitted',
+            self::AFTER_ACTION_REPORT_REVIEWED => 'After-Action Report Reviewed',
             self::ASSIGNMENT_RECORD_CREATED => 'Assignment Record Created',
             self::ASSIGNMENT_RECORD_UPDATED => 'Assignment Record Updated',
             self::ASSIGNMENT_RECORD_DELETED => 'Assignment Record Deleted',
@@ -212,7 +215,8 @@ enum AutomationTrigger: string implements HasLabel
     public function getModelClass(): string
     {
         return match ($this) {
-            self::AFTER_ACTION_REPORT_SUBMITTED => AfterActionReport::class,
+            self::AFTER_ACTION_REPORT_SUBMITTED,
+            self::AFTER_ACTION_REPORT_REVIEWED => AfterActionReport::class,
 
             self::ASSIGNMENT_RECORD_CREATED,
             self::ASSIGNMENT_RECORD_UPDATED,

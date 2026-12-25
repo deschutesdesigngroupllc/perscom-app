@@ -12,11 +12,15 @@ use App\Models\Enums\WebhookEvent;
 use App\Models\Evolution;
 use App\Models\User;
 use App\Models\Webhook;
+use App\Notifications\Tenant\AfterActionReportReturned;
+use App\Notifications\Tenant\AfterActionReportReviewed;
 use App\Notifications\Tenant\AfterActionReportSubmitted;
 use App\Services\AfterActionReportService;
+use Generator;
 use Illuminate\Support\Facades\Event as EventDispatcher;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\WebhookServer\CallWebhookJob;
 use Tests\Feature\Tenant\TenantTestCase;
 use Tests\Traits\BuildsChainOfCommand;
@@ -34,6 +38,23 @@ class AfterActionReportObserverTest extends TenantTestCase
         $this->buildChainOfCommand();
 
         $this->leader = $this->member($this->platoon, $this->commander);
+    }
+
+    /**
+     * @return Generator<string, array{AutomationTrigger, WebhookEvent, string}>
+     */
+    public static function triggers(): Generator
+    {
+        yield 'submitted' => [
+            AutomationTrigger::AFTER_ACTION_REPORT_SUBMITTED,
+            WebhookEvent::AFTER_ACTION_REPORT_SUBMITTED,
+            'After-Action Report Submitted',
+        ];
+        yield 'reviewed' => [
+            AutomationTrigger::AFTER_ACTION_REPORT_REVIEWED,
+            WebhookEvent::AFTER_ACTION_REPORT_REVIEWED,
+            'After-Action Report Reviewed',
+        ];
     }
 
     public function test_submitting_tells_the_next_leader_up_and_not_the_author(): void
@@ -134,17 +155,106 @@ class AfterActionReportObserverTest extends TenantTestCase
         Queue::assertPushed(CallWebhookJob::class);
     }
 
-    public function test_the_trigger_is_offered_to_automations_with_the_report_as_its_model(): void
+    public function test_reviewing_tells_the_author_and_the_submitter(): void
     {
-        $trigger = AutomationTrigger::AFTER_ACTION_REPORT_SUBMITTED;
+        Notification::fake();
+        $submitter = $this->member($this->company, $this->commander);
+        $reviewer = $this->member($this->battalion, $this->commander);
+        $report = $this->markedDraft();
+        AfterActionReportService::submit($submitter, $report);
 
-        $this->assertSame('After-Action Report Submitted', $trigger->getLabel());
-        $this->assertSame(AfterActionReport::class, $trigger->getModelClass());
-        $this->assertSame(
-            [$trigger->value => 'After-Action Report Submitted'],
-            AutomationTrigger::groupedOptions()['After-Action Report'],
+        AfterActionReportService::review($reviewer, $report, 'Good work on the range.');
+
+        Notification::assertSentTo(
+            $this->leader,
+            AfterActionReportReviewed::class,
+            fn (AfterActionReportReviewed $notification): bool => $notification->report->is($report)
+                && $notification->report->review_comment === 'Good work on the range.',
         );
-        $this->assertSame($trigger->value, WebhookEvent::AFTER_ACTION_REPORT_SUBMITTED->value);
+        Notification::assertSentTo($submitter, AfterActionReportReviewed::class);
+        Notification::assertNotSentTo($reviewer, AfterActionReportReviewed::class);
+    }
+
+    public function test_a_member_who_wrote_and_submitted_the_report_is_told_once(): void
+    {
+        Notification::fake();
+        $report = $this->markedDraft();
+        AfterActionReportService::submit($this->leader, $report);
+
+        AfterActionReportService::review($this->staff(), $report);
+
+        Notification::assertSentToTimes($this->leader, AfterActionReportReviewed::class, 1);
+    }
+
+    public function test_returning_tells_the_author_and_the_submitter_why(): void
+    {
+        Notification::fake();
+        $submitter = $this->member($this->company, $this->commander);
+        $report = $this->markedDraft();
+        AfterActionReportService::submit($submitter, $report);
+
+        AfterActionReportService::returnForCorrection($this->staff(), $report, 'The roll is missing a member.');
+
+        Notification::assertSentTo(
+            $this->leader,
+            AfterActionReportReturned::class,
+            fn (AfterActionReportReturned $notification): bool => $notification->report->review_comment
+                === 'The roll is missing a member.',
+        );
+        Notification::assertSentTo($submitter, AfterActionReportReturned::class);
+        Notification::assertNotSentTo($this->leader, AfterActionReportReviewed::class);
+    }
+
+    public function test_reviewing_fires_the_automation_trigger(): void
+    {
+        $report = $this->markedDraft();
+        AfterActionReportService::submit($this->leader, $report);
+        EventDispatcher::fake([RecordUpdated::class]);
+
+        AfterActionReportService::review($this->staff(), $report);
+
+        EventDispatcher::assertDispatched(
+            RecordUpdated::class,
+            fn (RecordUpdated $event): bool => $event->getSubject()->is($report)
+                && $event->getTriggerType() === AutomationTrigger::AFTER_ACTION_REPORT_REVIEWED->value,
+        );
+    }
+
+    public function test_returning_does_not_fire_the_reviewed_trigger(): void
+    {
+        $report = $this->markedDraft();
+        AfterActionReportService::submit($this->leader, $report);
+        EventDispatcher::fake([RecordUpdated::class]);
+
+        AfterActionReportService::returnForCorrection($this->staff(), $report, 'The roll is missing a member.');
+
+        EventDispatcher::assertNotDispatched(RecordUpdated::class);
+    }
+
+    public function test_reviewing_sends_the_webhook(): void
+    {
+        $report = $this->markedDraft();
+        AfterActionReportService::submit($this->leader, $report);
+        Queue::fake();
+        Webhook::factory()->state([
+            'events' => [WebhookEvent::AFTER_ACTION_REPORT_REVIEWED],
+        ])->create();
+
+        AfterActionReportService::review($this->staff(), $report);
+
+        Queue::assertPushed(CallWebhookJob::class);
+    }
+
+    #[DataProvider('triggers')]
+    public function test_the_trigger_is_offered_to_automations_with_the_report_as_its_model(
+        AutomationTrigger $trigger,
+        WebhookEvent $webhookEvent,
+        string $label,
+    ): void {
+        $this->assertSame($label, $trigger->getLabel());
+        $this->assertSame(AfterActionReport::class, $trigger->getModelClass());
+        $this->assertSame($label, AutomationTrigger::groupedOptions()['After-Action Report'][$trigger->value]);
+        $this->assertSame($trigger->value, $webhookEvent->value);
     }
 
     /**

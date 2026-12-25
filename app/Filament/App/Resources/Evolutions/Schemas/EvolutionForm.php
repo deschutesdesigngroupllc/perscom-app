@@ -16,6 +16,7 @@ use App\Models\EvolutionSeries;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\ChainOfCommandService;
+use App\Services\DerivedRecordService;
 use App\Services\EvolutionService;
 use App\Services\UserSettingsService;
 use Filament\Forms\Components\CheckboxList;
@@ -168,18 +169,24 @@ class EvolutionForm
                             ->schema([
                                 ToggleButtons::make('record_type')
                                     ->label('Record Produced')
-                                    ->helperText('The record members marked Present receive.')
+                                    ->helperText(fn (?Evolution $record): string => static::recordIsLocked($record)
+                                        ? 'Set by the first report submitted for this evolution.'
+                                        : 'The record members marked Present receive.')
                                     ->options(EvolutionRecordType::class)
                                     ->default(EvolutionRecordType::NONE)
                                     ->inline()
                                     ->required()
-                                    ->live(),
+                                    ->live()
+                                    ->disabled(fn (?Evolution $record): bool => static::recordIsLocked($record)),
                                 RichEditor::make('record_text')
                                     ->extraInputAttributes(['style' => 'min-height: 10rem;'])
-                                    ->helperText('The text each record starts with.')
+                                    ->helperText(fn (?Evolution $record): string => static::recordIsLocked($record)
+                                        ? 'Set by the first report submitted for this evolution.'
+                                        : 'The text each record starts with.')
                                     ->nullable()
                                     ->maxLength(65535)
-                                    ->visible(fn (Get $get): bool => static::producesRecord($get)),
+                                    ->visible(fn (Get $get): bool => static::producesRecord($get))
+                                    ->disabled(fn (?Evolution $record): bool => static::recordIsLocked($record)),
                             ]),
                     ]),
             ]);
@@ -367,6 +374,15 @@ class EvolutionForm
             ->filter(fn (NotificationChannel $channel): bool => $channel->getEnabled())
             ->mapWithKeys(fn (NotificationChannel $channel): array => [$channel->value => $channel->getLabel()])
             ->all();
+    }
+
+    /**
+     * Determine whether a submitted report has settled the record produced.
+     */
+    protected static function recordIsLocked(?Evolution $evolution): bool
+    {
+        return $evolution instanceof Evolution
+            && once(fn (): bool => DerivedRecordService::recordIsLocked($evolution));
     }
 
     protected static function producesRecord(Get $get): bool

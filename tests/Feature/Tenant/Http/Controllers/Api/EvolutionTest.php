@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Tenant\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Evolutions\EvolutionsController;
+use App\Models\AfterActionReport;
 use App\Models\Calendar;
 use App\Models\Enums\EvolutionRecordType;
 use App\Models\Enums\EvolutionReportMode;
@@ -186,6 +187,36 @@ class EvolutionTest extends ApiResourceTestCase
             ->assertSuccessful();
 
         $this->assertSame([$this->platoon->getKey()], $evolution->refresh()->units->modelKeys());
+    }
+
+    public function test_the_record_produced_cannot_be_changed_once_a_report_is_submitted(): void
+    {
+        $evolution = Evolution::factory()->createQuietly(['record_type' => EvolutionRecordType::TRAINING]);
+        AfterActionReport::factory()->for($evolution)->submitted()->createQuietly();
+
+        $this->withToken($this->apiKey('update:evolution'))
+            ->patchJson(sprintf('/evolutions/%s', $evolution->getKey()), [
+                'record_type' => EvolutionRecordType::COMBAT->value,
+                'record_text' => 'Changed.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonStructure(['error' => ['errors' => ['record_type', 'record_text']]]);
+
+        $this->assertSame(EvolutionRecordType::TRAINING, $evolution->refresh()->record_type);
+    }
+
+    public function test_the_record_produced_can_be_changed_while_its_report_is_a_draft(): void
+    {
+        $evolution = Evolution::factory()->createQuietly(['record_type' => EvolutionRecordType::TRAINING]);
+        AfterActionReport::factory()->for($evolution)->createQuietly();
+
+        $this->withToken($this->apiKey('update:evolution'))
+            ->patchJson(sprintf('/evolutions/%s', $evolution->getKey()), [
+                'record_type' => EvolutionRecordType::COMBAT->value,
+            ])
+            ->assertSuccessful();
+
+        $this->assertSame(EvolutionRecordType::COMBAT, $evolution->refresh()->record_type);
     }
 
     public function test_an_evolution_includes_its_event_units_and_catalog_entry(): void

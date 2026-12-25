@@ -7,9 +7,12 @@ namespace Tests\Feature\Tenant\Http\Controllers\Api;
 use App\Http\Controllers\Api\TrainingRecords\TrainingRecordsController;
 use App\Models\TrainingRecord;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Tests\Traits\RefusesEvolutionAssignment;
 
 class TrainingRecordTest extends ApiResourceTestCase
 {
+    use RefusesEvolutionAssignment;
+
     public function endpoint(): string
     {
         return 'training-records';

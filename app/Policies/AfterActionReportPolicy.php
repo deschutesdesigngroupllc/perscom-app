@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Policies;
 
 use App\Models\AfterActionReport;
+use App\Models\Enums\AfterActionReportStatus;
 use App\Models\User;
 use App\Services\AfterActionReportService;
 use App\Services\ChainOfCommandService;
@@ -67,6 +68,34 @@ class AfterActionReportPolicy
     public function submit(AuthUser $authUser, AfterActionReport $afterActionReport): bool
     {
         return $this->update($authUser, $afterActionReport);
+    }
+
+    /**
+     * Determine whether the member may mark the report Reviewed.
+     */
+    public function review(AuthUser $authUser, AfterActionReport $afterActionReport): bool
+    {
+        return $afterActionReport->status === AfterActionReportStatus::SUBMITTED
+            && $authUser instanceof User
+            && AfterActionReportService::canReview($authUser, $afterActionReport);
+    }
+
+    /**
+     * Determine whether the member may return the report for correction.
+     */
+    public function returnForCorrection(AuthUser $authUser, AfterActionReport $afterActionReport): bool
+    {
+        return $afterActionReport->canBeReturned()
+            && $authUser instanceof User
+            && AfterActionReportService::canReview($authUser, $afterActionReport);
+    }
+
+    /**
+     * Determine whether the member may amend the report after it was submitted.
+     */
+    public function amend(AuthUser $authUser, AfterActionReport $afterActionReport): bool
+    {
+        return $authUser instanceof User && AfterActionReportService::canAmend($authUser, $afterActionReport);
     }
 
     public function delete(AuthUser $authUser, AfterActionReport $afterActionReport): bool

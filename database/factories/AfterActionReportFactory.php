@@ -54,6 +54,32 @@ class AfterActionReportFactory extends Factory
     }
 
     /**
+     * Have the report marked Reviewed by the given leader.
+     */
+    public function reviewed(?User $by = null, ?string $comment = null): static
+    {
+        return $this->submitted()->state(fn (): array => [
+            'status' => AfterActionReportStatus::REVIEWED,
+            'review_comment' => $comment,
+            'reviewed_by_id' => $by?->getKey(),
+            'reviewed_at' => now(),
+        ]);
+    }
+
+    /**
+     * Have the report returned for correction by the given leader.
+     */
+    public function returned(?User $by = null, string $reason = 'The roll is missing a member.'): static
+    {
+        return $this->submitted()->state(fn (): array => [
+            'status' => AfterActionReportStatus::RETURNED,
+            'review_comment' => $reason,
+            'returned_by_id' => $by?->getKey(),
+            'returned_at' => now(),
+        ]);
+    }
+
+    /**
      * Put the member on the report's roll.
      */
     public function withRoll(User $user, ?RollState $state = RollState::PRESENT): static

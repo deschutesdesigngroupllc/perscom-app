@@ -7,9 +7,12 @@ namespace Tests\Feature\Tenant\Http\Controllers\Api;
 use App\Http\Controllers\Api\ServiceRecords\ServiceRecordsController;
 use App\Models\ServiceRecord;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Tests\Traits\RefusesEvolutionAssignment;
 
 class ServiceRecordTest extends ApiResourceTestCase
 {
+    use RefusesEvolutionAssignment;
+
     public function endpoint(): string
     {
         return 'service-records';

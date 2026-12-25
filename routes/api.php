@@ -130,6 +130,16 @@ Route::group([
             [AfterActionReportsController::class, 'submit'],
         )
             ->name('after-action-reports.submit');
+        Route::post(
+            'after-action-reports/{after_action_report}/review',
+            [AfterActionReportsController::class, 'review'],
+        )
+            ->name('after-action-reports.review');
+        Route::post(
+            'after-action-reports/{after_action_report}/return',
+            [AfterActionReportsController::class, 'returnForCorrection'],
+        )
+            ->name('after-action-reports.return');
 
         Orion::resource('announcements', AnnouncementsController::class);
 

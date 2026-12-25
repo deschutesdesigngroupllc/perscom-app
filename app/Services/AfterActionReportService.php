@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Data\Events\OccurrenceData;
+use App\Events\AfterActionReportAmended;
 use App\Exceptions\AfterActionReportException;
 use App\Models\AfterActionReport;
 use App\Models\AfterActionReportRoll;
@@ -19,7 +20,9 @@ use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 use ValueError;
 
@@ -91,17 +94,7 @@ class AfterActionReportService
         return DB::transaction(function () use ($report, $sections, $states): AfterActionReport {
             $report->update(Arr::only($sections, AfterActionReport::SECTIONS));
 
-            $report->roll()
-                ->whereNotIn('user_id', [...$states->keys()->all(), ...static::expectedMemberIds($report)])
-                ->get()
-                ->each(fn (AfterActionReportRoll $entry): ?bool => $entry->delete());
-
-            User::query()->whereKey($states->keys()->all())->pluck('id')->each(
-                fn (int $userId): AfterActionReportRoll => $report->roll()->updateOrCreate(
-                    ['user_id' => $userId],
-                    ['state' => $states->get($userId)],
-                ),
-            );
+            static::writeRoll($report, $states);
 
             return $report->unsetRelation('roll');
         });
@@ -143,9 +136,180 @@ class AfterActionReportService
     }
 
     /**
+     * Mark a submitted report Reviewed, with an optional comment.
+     *
+     * @throws AfterActionReportException when the report is not submitted or the member may not review it
+     */
+    public static function review(
+        User $reviewer,
+        AfterActionReport $report,
+        ?string $comment = null,
+    ): AfterActionReport {
+        if ($report->status !== AfterActionReportStatus::SUBMITTED) {
+            throw AfterActionReportException::notAwaitingReview();
+        }
+
+        if (! static::canReview($reviewer, $report)) {
+            throw AfterActionReportException::cannotReview();
+        }
+
+        $report->update([
+            'status' => AfterActionReportStatus::REVIEWED,
+            'review_comment' => filled($comment) ? Str::trim($comment) : null,
+            'reviewed_by_id' => $reviewer->getKey(),
+            'reviewed_at' => now(),
+        ]);
+
+        return $report;
+    }
+
+    /**
+     * Return a submitted or reviewed report to its author for correction.
+     *
+     * The attendance and records the report committed when it was submitted are kept.
+     *
+     * @throws AfterActionReportException when the report, the member, or a missing reason rules it out
+     */
+    public static function returnForCorrection(
+        User $reviewer,
+        AfterActionReport $report,
+        string $reason,
+    ): AfterActionReport {
+        if (! $report->canBeReturned()) {
+            throw AfterActionReportException::cannotBeReturned();
+        }
+
+        if (! static::canReview($reviewer, $report)) {
+            throw AfterActionReportException::cannotReview();
+        }
+
+        if (blank(Str::trim($reason))) {
+            throw AfterActionReportException::reasonRequired();
+        }
+
+        $report->update([
+            'status' => AfterActionReportStatus::RETURNED,
+            'review_comment' => Str::trim($reason),
+            'returned_by_id' => $reviewer->getKey(),
+            'returned_at' => now(),
+        ]);
+
+        return $report;
+    }
+
+    /**
+     * Change the sections and the roll of a report after it was submitted.
+     *
+     * Attendance and the records the evolution produces follow the roll, and a returned report is
+     * submitted again.
+     *
+     * @param  array<string, mixed>  $sections
+     * @param  array<int, RollState|string|null>  $roll  the state of each member, keyed by member
+     *
+     * @throws AfterActionReportException when the report, the member, or an unmarked member rules it out
+     * @throws ValueError when a roll state is not one of Present, Excused, or Absent
+     * @throws Throwable when the report cannot be saved
+     */
+    public static function amend(
+        User $actor,
+        AfterActionReport $report,
+        array $sections,
+        array $roll,
+    ): AfterActionReport {
+        if ($report->isDraft()) {
+            throw AfterActionReportException::notSubmitted();
+        }
+
+        if (! static::canAmend($actor, $report)) {
+            throw AfterActionReportException::cannotAmend();
+        }
+
+        $states = collect($roll)->map(fn (RollState|string|null $state): ?RollState => static::state($state));
+        $unmarked = $states->filter(fn (?RollState $state): bool => ! $state instanceof RollState)->count();
+
+        if ($unmarked > 0) {
+            throw AfterActionReportException::rollIncomplete($unmarked, 'saving');
+        }
+
+        return DB::transaction(function () use ($actor, $report, $sections, $states): AfterActionReport {
+            $before = static::rollStates($report);
+
+            $report->fill(Arr::only($sections, AfterActionReport::SECTIONS));
+            $changedSections = array_values(
+                array_intersect(AfterActionReport::SECTIONS, array_keys($report->getDirty())),
+            );
+
+            static::writeRoll($report, $states);
+            static::recordAttendance($report);
+
+            if ($report->status === AfterActionReportStatus::RETURNED) {
+                $report->fill([
+                    'status' => AfterActionReportStatus::SUBMITTED,
+                    'submitted_by_id' => $actor->getKey(),
+                    'submitted_at' => now(),
+                ]);
+            }
+
+            $report->save();
+
+            $after = static::rollStates($report);
+            static::syncRecords($report, $before->keys()->diff($after->keys())->all());
+
+            $rollChanges = static::rollChanges($before, $after);
+
+            if (filled($changedSections) || filled($rollChanges)) {
+                $amendment = $report->amendments()->create([
+                    'user_id' => $actor->getKey(),
+                    'changeset' => ['sections' => $changedSections, 'roll' => $rollChanges],
+                ]);
+
+                event(new AfterActionReportAmended($report, $amendment));
+            }
+
+            return $report->unsetRelation('roll')->unsetRelation('amendments');
+        });
+    }
+
+    /**
+     * Determine whether the member may review the report or return it.
+     *
+     * That is staff, or a leader above the unit that filed it, and never the member who wrote or
+     * submitted it. A report for the whole evolution is reviewed from above any participating unit.
+     */
+    public static function canReview(User $user, AfterActionReport $report): bool
+    {
+        if (in_array((int) $user->getKey(), [(int) $report->author_id, (int) $report->submitted_by_id], true)) {
+            return false;
+        }
+
+        if (ChainOfCommandService::isStaff($user)) {
+            return true;
+        }
+
+        $led = ChainOfCommandService::unitIdsFor($user);
+        $unit = $report->unit;
+        $units = $unit instanceof Unit ? new Collection([$unit]) : ($report->evolution?->units ?? new Collection);
+
+        return filled($led) && $units->contains(
+            fn (Unit $unit): bool => filled($unit->parent_id) && in_array((int) $unit->parent_id, $led, true),
+        );
+    }
+
+    /**
+     * Determine whether the member may amend the report now it is submitted.
+     *
+     * The same members who may file for its unit or evolution.
+     */
+    public static function canAmend(User $user, AfterActionReport $report): bool
+    {
+        return ! $report->isDraft() && static::canFile($user, $report->evolution, $report->unit);
+    }
+
+    /**
      * Determine whether the member may read the report.
      *
-     * A draft is read by its author, the chain of its unit, and staff; once submitted, by its roll too.
+     * A draft is read by its author, the chain of its unit, and staff; once submitted, by its roll too,
+     * whether or not it has since been reviewed or returned.
      */
     public static function canRead(User $user, AfterActionReport $report): bool
     {
@@ -337,6 +501,90 @@ class AfterActionReportService
             ->map(fn (User $member): int => (int) $member->getKey())
             ->values()
             ->all();
+    }
+
+    /**
+     * Write the given states to the roll, adding and removing members.
+     *
+     * Members left out are removed, unless they are expected at the evolution.
+     *
+     * @param  SupportCollection<int, RollState|null>  $states
+     */
+    protected static function writeRoll(AfterActionReport $report, SupportCollection $states): void
+    {
+        $report->roll()
+            ->whereNotIn('user_id', [...$states->keys()->all(), ...static::expectedMemberIds($report)])
+            ->get()
+            ->each(fn (AfterActionReportRoll $entry): ?bool => $entry->delete());
+
+        User::query()->whereKey($states->keys()->all())->pluck('id')->each(
+            fn (int $userId): AfterActionReportRoll => $report->roll()->updateOrCreate(
+                ['user_id' => $userId],
+                ['state' => $states->get($userId)],
+            ),
+        );
+    }
+
+    /**
+     * Get the state of each member on the roll, keyed by member.
+     *
+     * @return SupportCollection<int, RollState|null>
+     */
+    protected static function rollStates(AfterActionReport $report): SupportCollection
+    {
+        return $report->roll()->get()->mapWithKeys(function (AfterActionReportRoll $entry): array {
+            $state = $entry->getAttribute('state');
+
+            return [(int) $entry->user_id => $state instanceof RollState ? $state : null];
+        });
+    }
+
+    /**
+     * List the members whose place on the roll changed, with each state.
+     *
+     * @param  SupportCollection<int, RollState|null>  $before
+     * @param  SupportCollection<int, RollState|null>  $after
+     * @return list<array{user_id: int, name: string|null, from: string|null, to: string|null}>
+     */
+    protected static function rollChanges(SupportCollection $before, SupportCollection $after): array
+    {
+        $changed = $before->keys()
+            ->merge($after->keys())
+            ->unique()
+            ->filter(fn (int $userId): bool => $before->get($userId) !== $after->get($userId)
+                || $before->has($userId) !== $after->has($userId))
+            ->values();
+
+        $names = User::query()->whereKey($changed->all())->pluck('name', 'id');
+
+        return $changed
+            ->map(fn (int $userId): array => [
+                'user_id' => $userId,
+                'name' => $names->get($userId),
+                'from' => $before->get($userId)?->value,
+                'to' => $after->get($userId)?->value,
+            ])
+            ->all();
+    }
+
+    /**
+     * Bring the records the evolution produces in line with the roll.
+     *
+     * @param  array<int, int>  $removedMemberIds  the members taken off the roll
+     *
+     * @throws Throwable when a record cannot be saved
+     */
+    protected static function syncRecords(AfterActionReport $report, array $removedMemberIds): void
+    {
+        $evolution = $report->evolution;
+
+        if ($evolution instanceof Evolution) {
+            collect($removedMemberIds)->each(
+                fn (int $userId) => DerivedRecordService::forget($evolution, $userId),
+            );
+        }
+
+        DerivedRecordService::syncForReport($report);
     }
 
     /**
