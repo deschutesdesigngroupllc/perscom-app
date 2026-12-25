@@ -37,6 +37,9 @@ class UserObserver
     protected const array DISCORD_ATTRIBUTES = [
         'rank_id',
         'unit_id',
+        'position_id',
+        'specialty_id',
+        'status_id',
         'name',
         'discord_user_id',
     ];

@@ -184,14 +184,16 @@ are registered again. Tests are in
 
 `DiscordRoleSyncService` mirrors a member's rank and unit as Discord roles and sets their nickname
 to rank abbreviation plus name, depending on the `sync_roles` and `sync_nicknames` toggles in
-`discord_settings`.
+`discord_settings`. `sync_role_types` adds roles for position, specialty, status, and current
+qualifications.
 
 - `UserObserver` dispatches `app/Jobs/Tenant/SyncDiscordMember.php` (after commit) when a linked
-  member's `rank_id`, `unit_id`, `name`, or `discord_user_id` changes, and `ConnectedServices`
-  queues one job per linked member when either toggle is first turned on.
+  member's rank, unit, position, specialty, status, name, or `discord_user_id` changes, and
+  `ConnectedServices` queues one job per linked member when a toggle is first turned on or the role
+  types change. `QualificationRecordObserver` and `ProcessExpiringRecords` cover qualifications.
 - Unlinking an account or deleting a member dispatches `Tenant/RemoveDiscordRoles`.
-- PERSCOM creates one role per rank and per unit and records it in `discord_settings.managed_roles`
-  keyed `rank:{id}` or `unit:{id}`. Only roles in that map are ever removed from a member, so roles
+- PERSCOM creates one role per record and stores it in `discord_settings.managed_roles` keyed
+  `{type}:{id}`, such as `rank:4`. Only roles in that map are ever removed from a member, so roles
   the server set up by hand are untouched.
 - `ensureRole()` recreates a managed role deleted in Discord, under a cache lock per server and key
   so concurrent jobs do not create duplicates. It reuses an existing role by ID and never renames

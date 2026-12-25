@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Tenant\Services;
 
 use App\Jobs\Tenant\SyncDiscordMember;
+use App\Models\Qualification;
+use App\Models\QualificationRecord;
 use App\Models\Rank;
 use App\Models\Unit;
 use App\Models\User;
@@ -54,6 +56,42 @@ class DiscordRoleSyncServiceTest extends TenantTestCase
         Http::assertSent(fn (Request $request): bool => $request->method() === 'PATCH' && $request['nick'] === 'SGT Jane Doe');
 
         $this->assertSame('sergeant-role', data_get(resolve(IntegrationSettings::class)->discord_settings, 'managed_roles.rank:'.$rank->getKey()));
+    }
+
+    public function test_only_current_qualifications_become_roles(): void
+    {
+        $this->configure(['sync_roles' => true, 'sync_role_types' => ['qualification']]);
+        $user = User::factory()->createQuietly(
+            ['rank_id' => null, 'unit_id' => null, 'discord_user_id' => 'discord-jane'],
+        );
+        $medic = Qualification::factory()->createQuietly(['name' => 'Medic']);
+        $diver = Qualification::factory()->createQuietly(['name' => 'Diver']);
+        QualificationRecord::factory()->createQuietly(
+            ['user_id' => $user->getKey(), 'qualification_id' => $medic->getKey(), 'expires_at' => null],
+        );
+        QualificationRecord::factory()->createQuietly(
+            ['user_id' => $user->getKey(), 'qualification_id' => $diver->getKey(), 'expires_at' => now()->subDay()],
+        );
+
+        Http::fake([
+            'discord.com/api/guilds/guild-1/members/discord-jane/roles/*' => Http::response(status: 204),
+            'discord.com/api/guilds/guild-1/members/discord-jane' => Http::response(['roles' => []]),
+            'discord.com/api/guilds/guild-1/roles' => fn (Request $request) => $request->method() === 'GET'
+                ? Http::response([])
+                : Http::response(['id' => 'medic-role', 'name' => 'Medic']),
+        ]);
+
+        DiscordRoleSyncService::sync($user);
+
+        Http::assertSent(
+            fn (Request $request): bool => $request->method() === 'PUT' && str_ends_with(
+                $request->url(),
+                'roles/medic-role',
+            ),
+        );
+        Http::assertNotSent(
+            fn (Request $request): bool => $request->method() === 'POST' && $request['name'] === 'Diver',
+        );
     }
 
     public function test_turning_sync_off_stops_it(): void
