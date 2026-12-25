@@ -100,7 +100,11 @@ class EventRegistration extends Pivot
      */
     public function isAttendanceStatus(): bool
     {
-        return in_array($this->status, [EventRegistrationStatus::ATTENDED, EventRegistrationStatus::NO_SHOW], true);
+        return in_array($this->status, [
+            EventRegistrationStatus::ATTENDED,
+            EventRegistrationStatus::NO_SHOW,
+            EventRegistrationStatus::EXCUSED,
+        ], true);
     }
 
     protected static function boot(): void

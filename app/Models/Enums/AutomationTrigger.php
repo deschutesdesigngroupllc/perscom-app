@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models\Enums;
 
+use App\Models\AfterActionReport;
 use App\Models\AssignmentRecord;
 use App\Models\AwardRecord;
 use App\Models\Calendar;
@@ -28,6 +29,7 @@ use function in_array;
 
 enum AutomationTrigger: string implements HasLabel
 {
+    case AFTER_ACTION_REPORT_SUBMITTED = 'afteractionreport.submitted';
     case ASSIGNMENT_RECORD_CREATED = 'assignmentrecord.created';
     case ASSIGNMENT_RECORD_UPDATED = 'assignmentrecord.updated';
     case ASSIGNMENT_RECORD_DELETED = 'assignmentrecord.deleted';
@@ -120,6 +122,9 @@ enum AutomationTrigger: string implements HasLabel
                 self::TRAINING_RECORD_UPDATED->value => self::TRAINING_RECORD_UPDATED->getLabel(),
                 self::TRAINING_RECORD_DELETED->value => self::TRAINING_RECORD_DELETED->getLabel(),
             ],
+            'After-Action Report' => [
+                self::AFTER_ACTION_REPORT_SUBMITTED->value => self::AFTER_ACTION_REPORT_SUBMITTED->getLabel(),
+            ],
             'Calendar' => [
                 self::CALENDAR_CREATED->value => self::CALENDAR_CREATED->getLabel(),
                 self::CALENDAR_UPDATED->value => self::CALENDAR_UPDATED->getLabel(),
@@ -157,6 +162,7 @@ enum AutomationTrigger: string implements HasLabel
     public function getLabel(): ?string
     {
         return match ($this) {
+            self::AFTER_ACTION_REPORT_SUBMITTED => 'After-Action Report Submitted',
             self::ASSIGNMENT_RECORD_CREATED => 'Assignment Record Created',
             self::ASSIGNMENT_RECORD_UPDATED => 'Assignment Record Updated',
             self::ASSIGNMENT_RECORD_DELETED => 'Assignment Record Deleted',
@@ -206,6 +212,8 @@ enum AutomationTrigger: string implements HasLabel
     public function getModelClass(): string
     {
         return match ($this) {
+            self::AFTER_ACTION_REPORT_SUBMITTED => AfterActionReport::class,
+
             self::ASSIGNMENT_RECORD_CREATED,
             self::ASSIGNMENT_RECORD_UPDATED,
             self::ASSIGNMENT_RECORD_DELETED => AssignmentRecord::class,

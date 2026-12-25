@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\AfterActionReports\AfterActionReportsController;
 use App\Http\Controllers\Api\Announcements\AnnouncementsController;
 use App\Http\Controllers\Api\AssignmentRecords\AssignmentRecordsController;
 use App\Http\Controllers\Api\Attachments\AttachmentsController;
@@ -121,6 +122,14 @@ Route::group([
     Route::group(['middleware' => [CacheResponse::class, LogApiRequest::class, LogApiResponse::class, ApiHeaders::class]], function (): void {
         Orion::resource('me', MeController::class)
             ->only('index');
+
+        Orion::resource('after-action-reports', AfterActionReportsController::class)
+            ->only(['index', 'search', 'store', 'show', 'update', 'destroy']);
+        Route::post(
+            'after-action-reports/{after_action_report}/submit',
+            [AfterActionReportsController::class, 'submit'],
+        )
+            ->name('after-action-reports.submit');
 
         Orion::resource('announcements', AnnouncementsController::class);
 

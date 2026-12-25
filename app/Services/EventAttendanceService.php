@@ -104,20 +104,41 @@ class EventAttendanceService
     /**
      * Record attendance for an occurrence. Defaults to the occurrence closest to now.
      *
+     * A member named in more than one list is attended first, then excused, then a no-show.
+     *
      * @param  array<int, int>  $attendedUserIds
      * @param  array<int, int>  $noShowUserIds
+     * @param  array<int, int>  $excusedUserIds
      */
-    public static function recordAttendance(Event $event, array $attendedUserIds, array $noShowUserIds = [], ?OccurrenceData $occurrence = null): void
-    {
+    public static function recordAttendance(
+        Event $event,
+        array $attendedUserIds,
+        array $noShowUserIds = [],
+        ?OccurrenceData $occurrence = null,
+        array $excusedUserIds = [],
+    ): void {
         $occurrence ??= EventOccurrenceService::nearest($event, now());
 
         if (! $occurrence instanceof OccurrenceData) {
             return;
         }
 
-        DB::transaction(function () use ($occurrence, $attendedUserIds, $noShowUserIds): void {
-            User::query()->whereKey($attendedUserIds)->pluck('id')->each(fn (int $userId): EventRegistration => static::markAttendance($occurrence, $userId, EventRegistrationStatus::ATTENDED));
-            User::query()->whereKey(array_diff($noShowUserIds, $attendedUserIds))->pluck('id')->each(fn (int $userId): EventRegistration => static::markAttendance($occurrence, $userId, EventRegistrationStatus::NO_SHOW));
+        $excusedUserIds = array_diff($excusedUserIds, $attendedUserIds);
+        $noShowUserIds = array_diff($noShowUserIds, $attendedUserIds, $excusedUserIds);
+
+        DB::transaction(function () use ($occurrence, $attendedUserIds, $excusedUserIds, $noShowUserIds): void {
+            collect([
+                EventRegistrationStatus::ATTENDED->value => $attendedUserIds,
+                EventRegistrationStatus::EXCUSED->value => $excusedUserIds,
+                EventRegistrationStatus::NO_SHOW->value => $noShowUserIds,
+            ])->each(fn (array $userIds, string $status): Collection => User::query()
+                ->whereKey($userIds)
+                ->pluck('id')
+                ->each(fn (int $userId): EventRegistration => static::markAttendance(
+                    $occurrence,
+                    $userId,
+                    EventRegistrationStatus::from($status),
+                )));
         });
     }
 

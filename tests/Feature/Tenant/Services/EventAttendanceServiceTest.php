@@ -109,6 +109,36 @@ class EventAttendanceServiceTest extends TenantTestCase
         $this->assertDatabaseHas('events_registrations', ['user_id' => $user->getKey(), 'status' => EventRegistrationStatus::ATTENDED->value]);
     }
 
+    public function test_record_attendance_marks_members_excused_even_when_registration_is_closed(): void
+    {
+        $event = $this->makeEvent(startsInMinutes: -120, durationMinutes: 60, registrationEnabled: false);
+        $excused = User::factory()->createQuietly();
+        $absentee = User::factory()->createQuietly();
+
+        EventAttendanceService::recordAttendance(
+            $event,
+            [],
+            [$absentee->getKey(), $excused->getKey()],
+            excusedUserIds: [$excused->getKey()],
+        );
+
+        $this->assertDatabaseHas('events_registrations', [
+            'user_id' => $excused->getKey(),
+            'status' => EventRegistrationStatus::EXCUSED->value,
+        ]);
+        $this->assertDatabaseHas('events_registrations', [
+            'user_id' => $absentee->getKey(),
+            'status' => EventRegistrationStatus::NO_SHOW->value,
+        ]);
+    }
+
+    public function test_excused_is_labelled_and_is_not_a_response_a_member_can_give(): void
+    {
+        $this->assertSame('Excused', EventRegistrationStatus::EXCUSED->getLabel());
+        $this->assertSame('warning', EventRegistrationStatus::EXCUSED->getColor());
+        $this->assertFalse(EventRegistrationStatus::EXCUSED->isMemberResponse());
+    }
+
     public function test_attendance_creates_a_single_training_record_when_enabled(): void
     {
         $event = $this->makeEvent(startsInMinutes: -120, durationMinutes: 60, createsTrainingRecord: true);

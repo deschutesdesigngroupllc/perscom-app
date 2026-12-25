@@ -41,6 +41,17 @@ return new class extends OneTimeOperation
         'restore_any_evolution',
         'replicate_evolution',
         'reorder_evolution',
+        'view_any_after_action_report',
+        'view_after_action_report',
+        'create_after_action_report',
+        'update_after_action_report',
+        'delete_after_action_report',
+        'restore_after_action_report',
+        'force_delete_after_action_report',
+        'force_delete_any_after_action_report',
+        'restore_any_after_action_report',
+        'replicate_after_action_report',
+        'reorder_after_action_report',
     ];
 
     public function process(): void

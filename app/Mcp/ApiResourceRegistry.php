@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp;
 
+use App\Http\Controllers\Api\AfterActionReports\AfterActionReportsController;
 use App\Http\Controllers\Api\Announcements\AnnouncementsController;
 use App\Http\Controllers\Api\AssignmentRecords\AssignmentRecordsController;
 use App\Http\Controllers\Api\AwardRecords\AwardRecordsController;
@@ -73,6 +74,12 @@ class ApiResourceRegistry
                 EvolutionCatalogController::class,
                 'Pre-defined evolutions, with the record, competencies and credentials each one grants.',
                 'view:evolutioncatalog',
+            ),
+            'after-action-reports' => static::entry(
+                'after-action-reports',
+                AfterActionReportsController::class,
+                'After-Action Reports filed for evolutions, with the roll of who was present, excused, and absent.',
+                'view:afteractionreport',
             ),
             'evolutions' => static::entry(
                 'evolutions',

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\App\Resources\Evolutions\Pages;
 
 use App\Exceptions\EvolutionAuthorityException;
+use App\Filament\App\Resources\Evolutions\Actions\FileAfterActionReportAction;
 use App\Filament\App\Resources\Evolutions\EvolutionResource;
 use App\Filament\App\Resources\Evolutions\Schemas\EvolutionForm;
 use App\Filament\App\Resources\Evolutions\Schemas\EvolutionInfolist;
@@ -37,6 +38,7 @@ class ViewEvolution extends ViewRecord
                 ->icon(Heroicon::OutlinedCalendarDays)
                 ->color('gray')
                 ->url(fn (Evolution $record): string => EvolutionInfolist::eventUrl($record)),
+            FileAfterActionReportAction::make(),
             Action::make('editSeries')
                 ->label('Edit Series')
                 ->icon(Heroicon::OutlinedArrowPath)

@@ -12,6 +12,7 @@ use App\Models\Enums\NotificationChannel;
 use App\Models\Enums\ScheduleEndType;
 use App\Models\Enums\ScheduleFrequency;
 use App\Models\Event;
+use App\Models\EventOccurrence;
 use App\Models\Evolution;
 use App\Models\EvolutionCatalog;
 use App\Models\EvolutionSeries;
@@ -283,6 +284,24 @@ class EvolutionService
     public static function forOccurrence(OccurrenceData $occurrence): ?Evolution
     {
         return static::decorating($occurrence->event, $occurrence->occurrence?->getKey());
+    }
+
+    /**
+     * Get the date of its event the evolution was made for.
+     */
+    public static function occurrenceFor(Evolution $evolution): ?OccurrenceData
+    {
+        $event = $evolution->event;
+
+        if (! $event instanceof Event) {
+            return null;
+        }
+
+        $occurrence = $evolution->occurrence;
+
+        return $occurrence instanceof EventOccurrence
+            ? EventOccurrenceService::find($event, $occurrence->starts)
+            : EventOccurrenceService::nearest($event);
     }
 
     /**

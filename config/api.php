@@ -61,6 +61,10 @@ return [
     */
 
     'scopes' => [
+        'view:afteractionreport' => 'Can view an After-Action Report',
+        'create:afteractionreport' => 'Can create an After-Action Report',
+        'update:afteractionreport' => 'Can update and submit an After-Action Report',
+        'delete:afteractionreport' => 'Can delete an After-Action Report',
         'view:announcement' => 'Can view an announcement',
         'create:announcement' => 'Can create an announcement',
         'update:announcement' => 'Can update an announcement',

@@ -23,6 +23,7 @@ enum EventRegistrationStatus: string implements HasColor, HasLabel
     case UNKNOWN = 'unknown';
     case ATTENDED = 'attended';
     case NO_SHOW = 'no_show';
+    case EXCUSED = 'excused';
 
     /**
      * The simplified set of responses offered to members when they RSVP.
@@ -69,7 +70,9 @@ enum EventRegistrationStatus: string implements HasColor, HasLabel
         return match ($this) {
             EventRegistrationStatus::GOING, EventRegistrationStatus::ATTENDED => 'success',
             EventRegistrationStatus::NOT_GOING, EventRegistrationStatus::NO_SHOW => 'danger',
-            EventRegistrationStatus::INTERESTED, EventRegistrationStatus::TENTATIVE => 'warning',
+            EventRegistrationStatus::INTERESTED,
+            EventRegistrationStatus::TENTATIVE,
+            EventRegistrationStatus::EXCUSED => 'warning',
             EventRegistrationStatus::WAITLISTED, EventRegistrationStatus::INVITED => 'info',
             EventRegistrationStatus::CANCELLED, EventRegistrationStatus::DECLINED, EventRegistrationStatus::UNKNOWN => 'gray',
         };
