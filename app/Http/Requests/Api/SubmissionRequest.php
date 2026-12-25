@@ -37,7 +37,25 @@ class SubmissionRequest extends Request
             $rules['user_id'] = 'required|integer|exists:users,id';
         }
 
-        return array_merge($rules, $this->getFieldRules());
+        return array_merge($rules, $this->getFieldRules(), $this->getSenderRules());
+    }
+
+    public function updateRules(): array
+    {
+        return $this->getSenderRules();
+    }
+
+    /**
+     * Get the rules that keep clients from choosing the Discord account.
+     *
+     * @return array<string, string>
+     */
+    protected function getSenderRules(): array
+    {
+        return [
+            'discord_sender_id' => 'prohibited',
+            'discord_sender_name' => 'prohibited',
+        ];
     }
 
     /**
