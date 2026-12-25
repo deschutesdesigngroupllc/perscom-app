@@ -6,6 +6,7 @@ namespace App\Events\Automations;
 
 use App\Contracts\AutomationTriggerable;
 use App\Data\Automations\AutomationContextData;
+use App\Data\Automations\DeletedModelData;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -14,7 +15,10 @@ use Illuminate\Support\Facades\Auth;
 abstract class AbstractAutomationEvent implements AutomationTriggerable
 {
     use Dispatchable;
-    use SerializesModels;
+    use SerializesModels {
+        getSerializedPropertyValue as protected getSerializedModelIdentifier;
+        getRestoredPropertyValue as protected getRestoredModelIdentifier;
+    }
 
     protected ?Model $causer = null;
 
@@ -76,5 +80,38 @@ abstract class AbstractAutomationEvent implements AutomationTriggerable
             causer: $this->causer,
             changedAttributes: $this->changedAttributes,
         );
+    }
+
+    /**
+     * Get the property value prepared for serialization.
+     *
+     * A deleted model is carried as its attributes, since its row cannot be fetched again.
+     *
+     * @param  mixed  $value
+     * @param  bool  $withRelations
+     * @return mixed
+     */
+    protected function getSerializedPropertyValue($value, $withRelations = true)
+    {
+        if ($value instanceof Model && ! $value->exists) {
+            return DeletedModelData::fromModel($value);
+        }
+
+        return $this->getSerializedModelIdentifier($value, $withRelations);
+    }
+
+    /**
+     * Get the restored property value after deserialization.
+     *
+     * @param  mixed  $value
+     * @return mixed
+     */
+    protected function getRestoredPropertyValue($value)
+    {
+        if ($value instanceof DeletedModelData) {
+            return $value->toModel();
+        }
+
+        return $this->getRestoredModelIdentifier($value);
     }
 }

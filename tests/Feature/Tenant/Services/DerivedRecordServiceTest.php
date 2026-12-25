@@ -23,7 +23,6 @@ use Generator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Tenant\TenantTestCase;
 use Tests\Traits\BuildsChainOfCommand;
@@ -178,7 +177,6 @@ class DerivedRecordServiceTest extends TenantTestCase
 
     public function test_a_member_no_longer_marked_present_loses_the_record(): void
     {
-        Queue::fake();
         $leader = $this->member($this->platoon, $this->commander);
         $evolution = $this->evolution(EvolutionRecordType::SERVICE);
         $report = $this->submittedReport($evolution, $leader, [$leader->getKey() => RollState::PRESENT]);
@@ -192,7 +190,6 @@ class DerivedRecordServiceTest extends TenantTestCase
 
     public function test_changing_the_record_type_replaces_the_records(): void
     {
-        Queue::fake();
         $leader = $this->member($this->platoon, $this->commander);
         $evolution = $this->evolution(EvolutionRecordType::COMBAT);
         $report = $this->submittedReport($evolution, $leader, [$leader->getKey() => RollState::PRESENT]);
@@ -281,7 +278,6 @@ class DerivedRecordServiceTest extends TenantTestCase
     #[DataProvider('otherAttendance')]
     public function test_marking_the_member_otherwise_removes_the_record(string $marked): void
     {
-        Queue::fake();
         $rifleman = $this->member($this->platoon, $this->rifleman);
         $evolution = $this->evolution(EvolutionRecordType::COMBAT, report: false);
         $event = $evolution->event;
