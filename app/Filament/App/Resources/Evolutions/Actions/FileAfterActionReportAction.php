@@ -7,16 +7,19 @@ namespace App\Filament\App\Resources\Evolutions\Actions;
 use App\Exceptions\AfterActionReportException;
 use App\Models\AfterActionReport;
 use App\Models\AfterActionReportRoll;
+use App\Models\Enums\EvolutionRecordType;
 use App\Models\Enums\EvolutionReportMode;
 use App\Models\Enums\RollState;
 use App\Models\Evolution;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\AfterActionReportService;
+use App\Services\DerivedRecordService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Repeater\TableColumn;
+use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\ToggleButtons;
@@ -34,6 +37,13 @@ use function sprintf;
 
 class FileAfterActionReportAction extends Action
 {
+    /**
+     * The fields that say which record the evolution produces.
+     *
+     * @var list<string>
+     */
+    protected const array RECORD_FIELDS = ['record_type', 'record_text'];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -62,7 +72,7 @@ class FileAfterActionReportAction extends Action
                 ->live()
                 ->afterStateUpdated(function (Evolution $record, Set $set, mixed $state): void {
                     collect(static::reportData($record, Unit::query()->find($state)))
-                        ->except('unit_id')
+                        ->except(['unit_id', ...static::RECORD_FIELDS])
                         ->each(fn (mixed $value, string $field): mixed => $set($field, $value));
                 }),
             Textarea::make('objective')
@@ -85,6 +95,25 @@ class FileAfterActionReportAction extends Action
                 ->nullable()
                 ->rows(3)
                 ->maxLength(65535),
+            ToggleButtons::make('record_type')
+                ->label('Record Produced')
+                ->helperText(fn (Evolution $record): string => static::recordIsLocked($record)
+                    ? 'Set by the first report submitted for this evolution.'
+                    : 'The record members marked Present receive.')
+                ->options(EvolutionRecordType::class)
+                ->inline()
+                ->required()
+                ->live()
+                ->disabled(fn (Evolution $record): bool => static::recordIsLocked($record)),
+            RichEditor::make('record_text')
+                ->extraInputAttributes(['style' => 'min-height: 10rem;'])
+                ->helperText(fn (Evolution $record): string => static::recordIsLocked($record)
+                    ? 'Set by the first report submitted for this evolution.'
+                    : 'The text each record starts with.')
+                ->nullable()
+                ->maxLength(65535)
+                ->visible(fn (Get $get): bool => static::producesRecord($get))
+                ->disabled(fn (Evolution $record): bool => static::recordIsLocked($record)),
             Repeater::make('roll')
                 ->helperText('Mark each member Present, Excused, or Absent before submitting.')
                 ->table([
@@ -230,6 +259,7 @@ class FileAfterActionReportAction extends Action
         return [
             'unit_id' => $unit?->getKey(),
             'objective' => $evolution->objective,
+            ...$evolution->only(static::RECORD_FIELDS),
             ...($report?->only(AfterActionReport::SECTIONS) ?? []),
             'roll' => $names->keys()
                 ->map(fn (int $userId): array => [
@@ -264,6 +294,12 @@ class FileAfterActionReportAction extends Action
                 : AfterActionReportException::notADraft();
         }
 
+        $recordType = data_get($data, 'record_type');
+
+        if ($recordType instanceof EvolutionRecordType) {
+            DerivedRecordService::chooseRecord($evolution, $recordType, data_get($data, 'record_text'));
+        }
+
         return AfterActionReportService::save(
             $report,
             Arr::only($data, AfterActionReport::SECTIONS),
@@ -272,6 +308,21 @@ class FileAfterActionReportAction extends Action
                 ->mapWithKeys(fn (array $entry): array => [(int) $entry['user_id'] => $entry['state'] ?? null])
                 ->all(),
         );
+    }
+
+    /**
+     * Determine whether a submitted report has settled the record produced.
+     */
+    protected static function recordIsLocked(Evolution $evolution): bool
+    {
+        return once(fn (): bool => DerivedRecordService::recordIsLocked($evolution));
+    }
+
+    protected static function producesRecord(Get $get): bool
+    {
+        $type = $get->enum('record_type', EvolutionRecordType::class, isNullable: true);
+
+        return $type instanceof EvolutionRecordType && $type !== EvolutionRecordType::NONE;
     }
 
     /**

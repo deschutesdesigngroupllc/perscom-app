@@ -14,6 +14,7 @@ use App\Traits\HasComments;
 use App\Traits\HasCustomFieldData;
 use App\Traits\HasDocument;
 use App\Traits\HasEvent;
+use App\Traits\HasEvolution;
 use App\Traits\HasLogs;
 use App\Traits\HasModelNotifications;
 use App\Traits\HasResourceLabel;
@@ -110,6 +111,7 @@ class TrainingRecord extends Model implements HasLabel, ShouldGenerateNewsfeedIt
     use HasCustomFieldData;
     use HasDocument;
     use HasEvent;
+    use HasEvolution;
     use HasFactory;
     use HasLogs;
     use HasModelNotifications;

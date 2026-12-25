@@ -433,6 +433,22 @@ class EvolutionService
     }
 
     /**
+     * Get the evolution for the stored date, or the one for the whole event.
+     */
+    public static function decorating(Event $event, ?int $occurrenceId): ?Evolution
+    {
+        return $event->evolutions()
+            ->where(fn (Builder $query): Builder => $query
+                ->whereNull('event_occurrence_id')
+                ->when($occurrenceId, fn (Builder $query, int $id): Builder => $query->orWhere(
+                    'event_occurrence_id',
+                    $id,
+                )))
+            ->orderByDesc('event_occurrence_id')
+            ->first();
+    }
+
+    /**
      * Make the evolution for one date of the series, unless it already has one.
      *
      * @param  array<int, int>  $unitIds
@@ -460,22 +476,6 @@ class EvolutionService
 
             return true;
         });
-    }
-
-    /**
-     * Get the evolution for the stored date, or the one for the whole event.
-     */
-    protected static function decorating(Event $event, ?int $occurrenceId): ?Evolution
-    {
-        return $event->evolutions()
-            ->where(fn (Builder $query): Builder => $query
-                ->whereNull('event_occurrence_id')
-                ->when($occurrenceId, fn (Builder $query, int $id): Builder => $query->orWhere(
-                    'event_occurrence_id',
-                    $id,
-                )))
-            ->orderByDesc('event_occurrence_id')
-            ->first();
     }
 
     /**

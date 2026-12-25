@@ -14,6 +14,7 @@ use App\Traits\HasAuthor;
 use App\Traits\HasComments;
 use App\Traits\HasCustomFieldData;
 use App\Traits\HasDocument;
+use App\Traits\HasEvolution;
 use App\Traits\HasLogs;
 use App\Traits\HasModelNotifications;
 use App\Traits\HasResourceLabel;
@@ -93,6 +94,7 @@ class ServiceRecord extends Model implements HasLabel, ShouldGenerateNewsfeedIte
     use HasComments;
     use HasCustomFieldData;
     use HasDocument;
+    use HasEvolution;
     use HasFactory;
     use HasLogs;
     use HasModelNotifications;

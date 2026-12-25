@@ -34,6 +34,8 @@ class TrainingRecordsController extends Controller
             'document',
             'event',
             'event.*',
+            'evolution',
+            'evolution.*',
             'instructor',
             'instructor.*',
             'user',
@@ -46,7 +48,24 @@ class TrainingRecordsController extends Controller
      */
     public function sortableBy(): array
     {
-        return ['id', 'user_id', 'user.*', 'instructor_id', 'instructor.*', 'event_id', 'event.*', 'event_occurrence_id', 'document_id', 'document.*', 'author_id', 'author.*', 'text', 'created_at', 'updated_at'];
+        return [
+            'id',
+            'user_id',
+            'user.*',
+            'instructor_id',
+            'instructor.*',
+            'event_id',
+            'event.*',
+            'event_occurrence_id',
+            'evolution_id',
+            'document_id',
+            'document.*',
+            'author_id',
+            'author.*',
+            'text',
+            'created_at',
+            'updated_at',
+        ];
     }
 
     /**
@@ -54,7 +73,19 @@ class TrainingRecordsController extends Controller
      */
     public function searchableBy(): array
     {
-        return ['id', 'user_id', 'instructor_id', 'event_id', 'event_occurrence_id', 'document_id', 'author_id', 'text', 'created_at', 'updated_at'];
+        return [
+            'id',
+            'user_id',
+            'instructor_id',
+            'event_id',
+            'event_occurrence_id',
+            'evolution_id',
+            'document_id',
+            'author_id',
+            'text',
+            'created_at',
+            'updated_at',
+        ];
     }
 
     /**
@@ -62,6 +93,23 @@ class TrainingRecordsController extends Controller
      */
     public function filterableBy(): array
     {
-        return ['id', 'user_id', 'user.*', 'instructor_id', 'instructor.*', 'event_id', 'event.*', 'event_occurrence_id', 'document_id', 'document.*', 'author_id', 'author.*', 'text', 'created_at', 'updated_at'];
+        return [
+            'id',
+            'user_id',
+            'user.*',
+            'instructor_id',
+            'instructor.*',
+            'event_id',
+            'event.*',
+            'event_occurrence_id',
+            'evolution_id',
+            'document_id',
+            'document.*',
+            'author_id',
+            'author.*',
+            'text',
+            'created_at',
+            'updated_at',
+        ];
     }
 }

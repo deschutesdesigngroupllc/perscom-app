@@ -9,10 +9,13 @@ use App\Filament\App\Resources\AfterActionReports\Pages\ViewAfterActionReport;
 use App\Filament\App\Resources\Evolutions\Actions\FileAfterActionReportAction;
 use App\Filament\App\Resources\Evolutions\Pages\ViewEvolution;
 use App\Models\AfterActionReport;
+use App\Models\CombatRecord;
 use App\Models\Enums\AfterActionReportStatus;
 use App\Models\Enums\EventRegistrationStatus;
+use App\Models\Enums\EvolutionRecordType;
 use App\Models\Enums\RollState;
 use App\Models\Evolution;
+use App\Models\ServiceRecord;
 use App\Models\User;
 use App\Notifications\Tenant\AfterActionReportSubmitted;
 use Generator;
@@ -112,6 +115,88 @@ class AfterActionReportResourceTest extends TenantTestCase
         Livewire::test(ViewEvolution::class, ['record' => $evolution->getKey()])
             ->mountAction('fileAfterActionReport')
             ->assertSchemaStateSet(['summary' => 'The first relay has fired.']);
+    }
+
+    public function test_the_record_fields_pre_fill_from_the_evolution_and_are_saved_back_to_it(): void
+    {
+        $leader = $this->member($this->platoon, $this->commander);
+        $evolution = Evolution::factory()->forUnits($this->platoon)->createQuietly([
+            'record_type' => EvolutionRecordType::TRAINING,
+            'record_text' => '<p>Completed the live-fire range.</p>',
+        ]);
+        $this->actingAs($leader);
+
+        Livewire::test(ViewEvolution::class, ['record' => $evolution->getKey()])
+            ->mountAction('fileAfterActionReport')
+            ->assertSchemaStateSet(['record_type' => EvolutionRecordType::TRAINING])
+            ->assertFormFieldEnabled('record_type')
+            ->fillForm(['record_type' => EvolutionRecordType::COMBAT])
+            ->callMountedAction()
+            ->assertHasNoErrors()
+            ->assertNotified('The draft has been saved.');
+
+        $this->assertSame(EvolutionRecordType::COMBAT, $evolution->refresh()->record_type);
+        $this->assertStringContainsString('Completed the live-fire range.', $evolution->record_text);
+    }
+
+    public function test_the_record_fields_lock_once_another_unit_has_submitted(): void
+    {
+        $leader = $this->member($this->platoon, $this->commander);
+        $evolution = Evolution::factory()->forUnits($this->platoon, $this->otherCompany)->createQuietly([
+            'record_type' => EvolutionRecordType::SERVICE,
+        ]);
+        AfterActionReport::factory()
+            ->for($evolution)
+            ->forUnit($this->otherCompany)
+            ->submitted($this->staff())
+            ->createQuietly();
+        $this->actingAs($leader);
+
+        Livewire::test(ViewEvolution::class, ['record' => $evolution->getKey()])
+            ->mountAction('fileAfterActionReport')
+            ->assertSchemaStateSet(['record_type' => EvolutionRecordType::SERVICE])
+            ->assertFormFieldDisabled('record_type')
+            ->assertFormFieldDisabled('record_text')
+            ->callMountedAction()
+            ->assertHasNoErrors();
+
+        $this->assertSame(EvolutionRecordType::SERVICE, $evolution->refresh()->record_type);
+    }
+
+    public function test_submitting_from_the_evolution_page_gives_present_members_the_chosen_record(): void
+    {
+        $leader = $this->member($this->platoon, $this->commander);
+        $evolution = Evolution::factory()->forUnits($this->platoon)->createQuietly();
+        $this->actingAs($leader);
+
+        Livewire::test(ViewEvolution::class, ['record' => $evolution->getKey()])
+            ->mountAction('fileAfterActionReport')
+            ->fillForm([
+                'record_type' => EvolutionRecordType::SERVICE,
+                'roll' => [
+                    ['user_id' => $leader->getKey(), 'state' => RollState::PRESENT, 'expected' => true],
+                ],
+            ])
+            ->callAction('submitAfterActionReport')
+            ->assertHasNoErrors();
+
+        $record = ServiceRecord::query()->sole();
+        $this->assertSame($leader->getKey(), $record->user_id);
+        $this->assertSame($evolution->getKey(), $record->evolution_id);
+    }
+
+    public function test_the_evolution_page_counts_the_records_it_produced(): void
+    {
+        $leader = $this->member($this->platoon, $this->commander);
+        $evolution = Evolution::factory()->forUnits($this->platoon)->createQuietly([
+            'record_type' => EvolutionRecordType::COMBAT,
+        ]);
+        CombatRecord::factory()->count(2)->createQuietly(['evolution_id' => $evolution->getKey()]);
+        CombatRecord::factory()->createQuietly();
+        $this->actingAs($leader);
+
+        Livewire::test(ViewEvolution::class, ['record' => $evolution->getKey()])
+            ->assertSchemaStateSet(['records_created' => 2]);
     }
 
     #[DataProvider('actors')]

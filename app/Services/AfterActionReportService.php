@@ -110,6 +110,8 @@ class AfterActionReportService
     /**
      * Submit a draft, recording its roll as attendance at the event.
      *
+     * Members marked Present receive the record the evolution produces.
+     *
      * @throws AfterActionReportException when the report is not a draft or its roll is unfinished
      * @throws Throwable when the report cannot be saved
      */
@@ -133,6 +135,8 @@ class AfterActionReportService
                 'submitted_by_id' => $actor->getKey(),
                 'submitted_at' => now(),
             ]);
+
+            DerivedRecordService::syncForReport($report);
 
             return $report;
         });

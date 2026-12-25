@@ -10,6 +10,7 @@ use App\Models\Enums\EvolutionReportMode;
 use App\Models\Event;
 use App\Models\Evolution;
 use App\Models\EvolutionSeries;
+use App\Services\DerivedRecordService;
 use App\Services\EvolutionService;
 use App\Services\ScheduleService;
 use App\Services\UserSettingsService;
@@ -92,6 +93,10 @@ class EvolutionInfolist
                                     ->label('Record Produced')
                                     ->badge()
                                     ->color('gray'),
+                                TextEntry::make('records_created')
+                                    ->helperText('How many members hold a record from this evolution.')
+                                    ->state(fn (Evolution $record): int => DerivedRecordService::recordCount($record))
+                                    ->numeric(),
                                 TextEntry::make('record_text')
                                     ->placeholder('None')
                                     ->html()
