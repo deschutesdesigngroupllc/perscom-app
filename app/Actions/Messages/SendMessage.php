@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Messages;
 
+use App\Jobs\Tenant\PostOrganizationNotification;
 use App\Models\Enums\NotificationChannel;
 use App\Models\Message;
 use App\Models\User;
@@ -30,10 +31,10 @@ class SendMessage
         Notification::send($recipients, new NewMessage($message, $sendAt));
 
         NotificationChannel::organizationWide($message->channels)->each(
-            fn (NotificationChannel $channel): null => Notification::sendNow(
-                User::first(),
+            fn (NotificationChannel $channel): mixed => PostOrganizationNotification::dispatchAt(
                 new NewMessage($message, $sendAt),
-                [$channel->getChannel()],
+                $channel,
+                $sendAt ?? $message->send_at,
             ),
         );
     }

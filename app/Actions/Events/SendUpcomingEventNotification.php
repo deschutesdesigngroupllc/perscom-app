@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Events;
 
 use App\Data\Events\OccurrenceData;
+use App\Jobs\Tenant\PostOrganizationNotification;
 use App\Models\Enums\NotificationChannel;
 use App\Models\Enums\NotificationInterval;
 use App\Models\Event;
@@ -24,55 +25,82 @@ use function in_array;
 class SendUpcomingEventNotification
 {
     /**
+     * Remind members of the given occurrence, or of the event's next one.
+     *
      * @throws Throwable
      */
-    public static function handle(Event $event, NotificationInterval $interval, ?CarbonInterface $sendAt = null): void
-    {
-        if (! self::canSendNotification($event)) {
+    public static function handle(
+        Event $event,
+        NotificationInterval $interval,
+        ?CarbonInterface $sendAt = null,
+        ?OccurrenceData $occurrence = null,
+    ): void {
+        if (! self::canSendNotification($event, $occurrence)) {
             return;
         }
 
-        Notification::send(self::recipients($event), new UpcomingEvent($event, $interval, $sendAt));
+        $occurrence ??= self::upcomingOccurrence($event);
+
+        Notification::send(
+            self::recipients($event, $occurrence),
+            new UpcomingEvent($event, $interval, $sendAt, $occurrence?->starts, $occurrence?->ends),
+        );
 
         NotificationChannel::organizationWide($event->notifications_channels)->each(
-            fn (NotificationChannel $channel): null => Notification::sendNow(
-                User::first(),
-                new UpcomingEvent($event, $interval, $sendAt),
-                [$channel->getChannel()],
+            fn (NotificationChannel $channel): mixed => PostOrganizationNotification::dispatchAt(
+                new UpcomingEvent($event, $interval, null, $occurrence?->starts, $occurrence?->ends),
+                $channel,
+                $sendAt,
             ),
         );
     }
 
-    public static function canSendNotification(Event $event): bool
+    /**
+     * Determine whether anyone would receive the reminder.
+     *
+     * A shared channel is reminded even when no one has responded yet.
+     */
+    public static function canSendNotification(Event $event, ?OccurrenceData $occurrence = null): bool
     {
+        if (blank($event->notifications_channels)
+|| blank($event->notifications_interval)
+|| ! $event->notifications_enabled) {
+            return false;
+        }
+
         $event->loadMissing(['schedule']);
 
-        if (filled($event->schedule) && $event->schedule->has_passed) {
+        if (! $occurrence instanceof OccurrenceData
+&& filled($event->schedule)
+&& ($event->schedule->has_passed || blank($event->schedule->next_occurrence))) {
             return false;
         }
 
-        if (filled($event->schedule) && blank($event->schedule->next_occurrence)) {
+        $occurrence ??= self::upcomingOccurrence($event);
+
+        if (! $occurrence instanceof OccurrenceData || $occurrence->isCancelled()) {
             return false;
         }
 
-        return filled($event->notifications_channels)
-            && filled($event->notifications_interval)
-            && $event->registration_enabled
-            && $event->notifications_enabled
-            && self::recipients($event)->isNotEmpty();
+        return NotificationChannel::organizationWide($event->notifications_channels)->isNotEmpty()
+            || self::recipients($event, $occurrence)->isNotEmpty();
+    }
+
+    protected static function upcomingOccurrence(Event $event): ?OccurrenceData
+    {
+        return EventOccurrenceService::nearest($event, $event->schedule?->next_occurrence ?? $event->starts);
     }
 
     /**
-     * The members whose effective response for the upcoming occurrence is Going or Maybe. A response
-     * made for the occurrence itself takes precedence over the member's series-wide response.
+     * The members whose effective response for the occurrence is Going or Maybe.
+     *
+     * A response made for the occurrence itself takes precedence over the member's series-wide one.
      *
      * @return Collection<int, User>
      */
-    protected static function recipients(Event $event): Collection
+    protected static function recipients(Event $event, ?OccurrenceData $occurrence): Collection
     {
-        $occurrence = EventOccurrenceService::nearest($event, $event->schedule?->next_occurrence ?? $event->starts);
-
-        if (! $occurrence instanceof OccurrenceData || $occurrence->isCancelled()) {
+        if (! $event->registration_enabled || ! $occurrence instanceof OccurrenceData || $occurrence->isCancelled()) {
             return new Collection;
         }
 

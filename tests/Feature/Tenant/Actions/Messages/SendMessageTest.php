@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature\Tenant\Actions\Messages;
 
 use App\Actions\Messages\SendMessage;
+use App\Jobs\Tenant\PostOrganizationNotification;
 use App\Models\Enums\NotificationChannel;
 use App\Models\Message;
 use App\Models\User;
 use App\Notifications\Tenant\NewMessage;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Tenant\TenantTestCase;
 
 class SendMessageTest extends TenantTestCase
@@ -62,6 +65,24 @@ class SendMessageTest extends TenantTestCase
         SendMessage::handle($message);
 
         Notification::assertSentTo(User::first(), NewMessage::class);
+    }
+
+    public function test_a_scheduled_message_waits_to_post_to_the_shared_channel(): void
+    {
+        Queue::fake();
+        $this->freezeSecond();
+
+        $message = Message::factory()->createQuietly([
+            'channels' => [NotificationChannel::DISCORD_PUBLIC],
+            'recipients' => null,
+        ]);
+
+        SendMessage::handle($message, now()->addHours(3));
+
+        Queue::assertPushed(
+            PostOrganizationNotification::class,
+            fn (PostOrganizationNotification $job): bool => Date::parse($job->delay)->equalTo(now()->addHours(3)),
+        );
     }
 
     public function test_can_send_notification_returns_false_without_channels(): void
