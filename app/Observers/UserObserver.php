@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Actions\Notifications\SendSms;
+use App\Jobs\Tenant\RemoveDiscordRoles;
 use App\Jobs\Tenant\SyncDiscordMember;
 use App\Metrics\Metric;
 use App\Metrics\UserCreationMetric;
@@ -29,6 +30,16 @@ use NotificationChannels\Discord\Discord;
 class UserObserver
 {
     use DispatchesAutomationEvents;
+
+    /**
+     * The attributes a member's Discord roles and nickname are built from.
+     */
+    protected const array DISCORD_ATTRIBUTES = [
+        'rank_id',
+        'unit_id',
+        'name',
+        'discord_user_id',
+    ];
 
     public function created(User $user): void
     {
@@ -78,8 +89,14 @@ class UserObserver
             }
         }
 
-        if ($user->isDirty(['rank_id', 'unit_id', 'name', 'discord_user_id']) && filled($user->discord_user_id) && DiscordRoleSyncService::isEnabled()) {
+        if ($user->isDirty(self::DISCORD_ATTRIBUTES)
+            && filled($user->discord_user_id)
+            && DiscordRoleSyncService::isEnabled()) {
             dispatch(new SyncDiscordMember($user->getKey()));
+        }
+
+        if ($user->isDirty('discord_user_id') && filled($user->getOriginal('discord_user_id'))) {
+            RemoveDiscordRoles::dispatchFor((string) $user->getOriginal('discord_user_id'));
         }
 
         if ($user->isDirty('phone_number') && filled($user->phone_number)) {
@@ -106,6 +123,10 @@ class UserObserver
 
     public function deleted(User $user): void
     {
+        if (filled($user->discord_user_id)) {
+            RemoveDiscordRoles::dispatchFor((string) $user->discord_user_id);
+        }
+
         Webhook::query()->whereJsonContains('events', [WebhookEvent::USER_DELETED->value])->each(function (Webhook $webhook) use ($user): void {
             WebhookService::dispatch($webhook, WebhookEvent::USER_DELETED->value, $user);
         });

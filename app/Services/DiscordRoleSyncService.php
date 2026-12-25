@@ -20,7 +20,7 @@ class DiscordRoleSyncService
         $settings = self::settings();
 
         return filled(data_get($settings, 'discord_server'))
-            && (filled(data_get($settings, 'sync_roles')) || filled(data_get($settings, 'sync_nicknames')));
+            && (data_get($settings, 'sync_roles') || data_get($settings, 'sync_nicknames'));
     }
 
     /**
@@ -43,13 +43,32 @@ class DiscordRoleSyncService
             return;
         }
 
-        if (filled(data_get($settings, 'sync_roles'))) {
+        if (data_get($settings, 'sync_roles')) {
             self::syncRoles($user, $guildId, (array) data_get($member, 'roles', []));
         }
 
-        if (filled(data_get($settings, 'sync_nicknames'))) {
+        if (data_get($settings, 'sync_nicknames')) {
             DiscordService::setNickname($guildId, (string) $user->discord_user_id, self::nickname($user));
         }
+    }
+
+    /**
+     * Take back every PERSCOM role from an unlinked Discord account.
+     *
+     * @throws ConnectionException
+     */
+    public static function clear(string $discordUserId): void
+    {
+        $guildId = (string) data_get(self::settings(), 'discord_server');
+        $managed = (array) data_get(self::settings(), 'managed_roles', []);
+
+        if (blank($guildId) || blank($managed)) {
+            return;
+        }
+
+        collect((array) data_get(DiscordService::getMember($guildId, $discordUserId), 'roles', []))
+            ->intersect($managed)
+            ->each(fn (string $roleId): bool => DiscordService::removeMemberRole($guildId, $discordUserId, $roleId));
     }
 
     public static function nickname(User $user): string

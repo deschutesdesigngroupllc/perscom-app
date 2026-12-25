@@ -56,6 +56,13 @@ class DiscordRoleSyncServiceTest extends TenantTestCase
         $this->assertSame('sergeant-role', data_get(resolve(IntegrationSettings::class)->discord_settings, 'managed_roles.rank:'.$rank->getKey()));
     }
 
+    public function test_turning_sync_off_stops_it(): void
+    {
+        $this->configure(['sync_roles' => false, 'sync_nicknames' => false]);
+
+        $this->assertFalse(DiscordRoleSyncService::isEnabled());
+    }
+
     public function test_members_who_are_not_in_the_server_are_skipped(): void
     {
         $this->configure(['sync_roles' => true]);
@@ -79,6 +86,26 @@ class DiscordRoleSyncServiceTest extends TenantTestCase
         $user->update(['rank_id' => Rank::factory()->createQuietly()->getKey()]);
 
         Queue::assertPushed(SyncDiscordMember::class, fn (SyncDiscordMember $job): bool => $job->userId === $user->getKey());
+    }
+
+    public function test_unlinking_discord_takes_back_only_the_managed_roles(): void
+    {
+        $this->configure(['sync_roles' => true, 'managed_roles' => ['rank:1' => 'rank-role']]);
+
+        $user = User::factory()->createQuietly(['discord_user_id' => 'discord-jane']);
+
+        Http::fake([
+            'discord.com/api/guilds/guild-1/members/discord-jane' => Http::response([
+                'roles' => ['rank-role', 'server-booster'],
+            ]),
+            'discord.com/api/guilds/guild-1/members/discord-jane/roles/*' => Http::response(status: 204),
+        ]);
+
+        $user->disconnectDiscordAccount();
+
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'DELETE'
+            && str_ends_with($request->url(), 'roles/rank-role'));
+        Http::assertNotSent(fn (Request $request): bool => str_ends_with($request->url(), 'roles/server-booster'));
     }
 
     public function test_nothing_is_queued_when_sync_is_off(): void

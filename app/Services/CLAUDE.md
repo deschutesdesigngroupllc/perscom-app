@@ -189,6 +189,7 @@ to rank abbreviation plus name, depending on the `sync_roles` and `sync_nickname
 - `UserObserver` dispatches `app/Jobs/Tenant/SyncDiscordMember.php` (after commit) when a linked
   member's `rank_id`, `unit_id`, `name`, or `discord_user_id` changes, and `ConnectedServices`
   queues one job per linked member when either toggle is first turned on.
+- Unlinking an account or deleting a member dispatches `Tenant/RemoveDiscordRoles`.
 - PERSCOM creates one role per rank and per unit and records it in `discord_settings.managed_roles`
   keyed `rank:{id}` or `unit:{id}`. Only roles in that map are ever removed from a member, so roles
   the server set up by hand are untouched.
