@@ -5,15 +5,21 @@ declare(strict_types=1);
 namespace Tests\Feature\Tenant\Http\Controllers\Integrations;
 
 use App\Models\Enums\EventRegistrationStatus;
+use App\Models\Enums\FieldType;
 use App\Models\Enums\ScheduleEndType;
 use App\Models\Enums\ScheduleFrequency;
 use App\Models\Event;
 use App\Models\EventRegistration;
+use App\Models\Field;
+use App\Models\Form;
 use App\Models\Schedule;
+use App\Models\Status;
+use App\Models\Submission;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\SettingsService;
 use App\Settings\DashboardSettings;
+use App\Settings\IntegrationSettings;
 use BezhanSalleh\FilamentShield\Support\Utils;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Testing\TestResponse;
@@ -308,6 +314,77 @@ class DiscordInteractionsControllerTest extends TenantTestCase
         $this->assertDatabaseEmpty('events_registrations');
     }
 
+    public function test_a_public_form_opens_for_someone_without_an_account(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+
+        $this->interact($this->button(sprintf('form:open:%d', $form->getKey()), 'stranger'))
+            ->assertJsonPath('type', 9)
+            ->assertJsonPath('data.custom_id', sprintf('form:%d', $form->getKey()))
+            ->assertJsonPath('data.components.0.type', 18)
+            ->assertJsonPath('data.components.0.component.required', true);
+    }
+
+    public function test_a_private_form_needs_a_linked_account(): void
+    {
+        $form = $this->offeredForm(['is_public' => false]);
+
+        $this->interact($this->button(sprintf('form:open:%d', $form->getKey()), 'stranger'))->assertJsonPath('type', 4);
+        $this->interact($this->modalSubmit($form, 'Hello', 'stranger'))->assertJsonPath('type', 4);
+
+        $this->assertDatabaseEmpty('submissions');
+    }
+
+    public function test_a_completed_form_becomes_a_submission(): void
+    {
+        $form = $this->offeredForm(['is_public' => true, 'success_message' => 'Talk soon.']);
+
+        $this->interact($this->modalSubmit($form, 'I like ladders', 'stranger'))
+            ->assertJsonPath('data.content', 'Talk soon.');
+
+        $submission = Submission::query()->sole();
+        $this->assertSame('I like ladders', $submission->getAttribute('reason'));
+        $this->assertSame('stranger', $submission->discord_sender_id);
+        $this->assertNull($submission->user_id);
+    }
+
+    public function test_a_question_about_discord_names_keeps_its_answer(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+        $form->fields()->first()->update(['key' => 'discord_username']);
+
+        $this->interact($this->modalSubmit($form, 'ladder.fan', 'stranger'));
+
+        $submission = Submission::query()->sole();
+        $this->assertSame('ladder.fan', $submission->getAttribute('discord_username'));
+        $this->assertSame('stranger', $submission->discord_sender_name);
+    }
+
+    public function test_answers_that_break_the_forms_rules_are_refused(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+
+        $this->interact($this->modalSubmit($form, '', 'stranger'))
+            ->assertJsonPath('data.components.0.components.0.label', 'Try Again');
+
+        $this->assertDatabaseEmpty('submissions');
+    }
+
+    public function test_only_a_reviewer_can_decide_a_submission(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+        $submission = Submission::factory()->createQuietly(['form_id' => $form->getKey()]);
+        User::factory()->withoutRoles()->createQuietly(['approved' => true, 'discord_user_id' => 'discord-guest']);
+        $this->linkedMember();
+        $approve = sprintf('submission:approve:%d', $submission->getKey());
+
+        $this->interact($this->button($approve, 'discord-guest'))->assertJsonPath('type', 4);
+        $this->assertSame(0, $submission->statuses()->count());
+
+        $this->interact($this->button($approve))->assertJsonPath('type', 7);
+        $this->assertSame(1, $submission->statuses()->count());
+    }
+
     public function test_commands_require_a_linked_account(): void
     {
         $this->interact($this->command('events', invoker: 'stranger'))
@@ -388,6 +465,56 @@ class DiscordInteractionsControllerTest extends TenantTestCase
             'member' => ['user' => ['id' => $invoker]],
             'data' => ['name' => $command, 'options' => [['name' => $option, 'type' => 3, 'value' => '', 'focused' => true]]],
         ])->assertJsonPath('type', 8);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    protected function offeredForm(array $attributes): Form
+    {
+        $form = Form::factory()->createQuietly($attributes);
+        $form->fields()->attach(Field::factory()->createQuietly([
+            'name' => 'Reason',
+            'key' => 'reason',
+            'type' => FieldType::FIELD_TEXT,
+            'required' => true,
+            'hidden' => false,
+        ]));
+
+        $settings = resolve(IntegrationSettings::class);
+        $settings->discord_settings = [
+            ...$settings->discord_settings ?? [],
+            'discord_enabled' => true,
+            'forms' => [
+                ['form_id' => $form->getKey(), 'approved_status' => Status::factory()->createQuietly()->getKey()],
+            ],
+        ];
+        $settings->save();
+
+        return $form;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function modalSubmit(Form $form, string $answer, string $invoker): array
+    {
+        return [
+            'type' => 5,
+            'guild_id' => 'guild-1',
+            'member' => ['user' => ['id' => $invoker, 'username' => $invoker]],
+            'data' => [
+                'custom_id' => sprintf('form:%d', $form->getKey()),
+                'components' => [[
+                    'type' => 18,
+                    'component' => [
+                        'type' => 4,
+                        'custom_id' => sprintf('field:%d', $form->fields()->first()->getKey()),
+                        'value' => $answer,
+                    ],
+                ]],
+            ],
+        ];
     }
 
     protected function oneTimeEvent(): Event

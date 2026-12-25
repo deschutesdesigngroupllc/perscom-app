@@ -174,8 +174,9 @@ in a `finally` block.
   user with no linked member gets none. The `/rsvp` choice value is `OccurrenceData::key()`
   (`{eventId}|{timestamp}`); without a timestamp the RSVP applies to the occurrence in progress or
   the next one.
-- Button `custom_id` values start with the handler: `rsvp:{status}:{key}` and `check-in:{key}`. A
-  button press gets the same permission checks as a command.
+- Button and pop-up `custom_id` values start with the handler: `rsvp:{status}:{key}`,
+  `check-in:{key}`, `form:{show|open}:{id}`, `submission:{approve|decline}:{id}`, and `form:{id}`
+  for a submitted pop-up. A button press gets the same permission checks as a command.
 - URLs in replies go through `App\Support\TenantUrl`, because interactions arrive on the auth
   domain.
 
@@ -199,6 +200,23 @@ Discord ids and a hash of what was last sent, so an unchanged post is never sent
 - Entries in the Events list need the Create Events permission in `DiscordService::BOT_PERMISSIONS`.
 
 Covered by `tests/Feature/Tenant/Services/DiscordEventServiceTest.php`.
+
+## Discord Forms
+
+`DiscordFormService` lets people fill out the forms listed in `discord_settings.forms` with `/form`.
+Each entry holds a `form_id` and its own `channel`, `approved_status`, `declined_status`, and
+`invite` flag.
+
+- A public form is open to anyone in the server; any other form needs a linked member who can
+  `view` it. The check runs again when the pop-up is submitted.
+- A form opens inside Discord when `fitsInDiscord()` says Discord can show every question.
+  Otherwise the reply only links to the form on the web.
+- `SubmissionObserver` posts every submission to the form's review channel, whichever way it was
+  sent. Deciding needs `update` on the submission, and only the first decision counts.
+- `App\Support\Discord\DiscordModal` builds pop-ups and reads their answers. It knows nothing about
+  forms, so any feature can use it.
+
+Covered by `tests/Feature/Tenant/Services/DiscordFormServiceTest.php`.
 
 ## Discord Role and Nickname Sync
 

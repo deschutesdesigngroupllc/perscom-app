@@ -10,6 +10,8 @@ use App\Exceptions\EventRegistrationException;
 use App\Filament\App\Pages\Roster;
 use App\Models\Enums\EventRegistrationStatus;
 use App\Models\Event;
+use App\Models\Form;
+use App\Models\Submission;
 use App\Models\Tenant;
 use App\Models\Unit;
 use App\Models\User;
@@ -26,8 +28,10 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use JsonException;
 
+use function in_array;
 use function sprintf;
 
 class DiscordInteractionService
@@ -40,6 +44,8 @@ class DiscordInteractionService
 
     public const int TYPE_AUTOCOMPLETE = 4;
 
+    public const int TYPE_MODAL_SUBMIT = 5;
+
     public const int RESPONSE_PONG = 1;
 
     public const int RESPONSE_MESSAGE = 4;
@@ -47,6 +53,8 @@ class DiscordInteractionService
     public const int RESPONSE_UPDATE = 7;
 
     public const int RESPONSE_AUTOCOMPLETE = 8;
+
+    public const int RESPONSE_MODAL = 9;
 
     public const int FLAG_EPHEMERAL = 64;
 
@@ -96,6 +104,23 @@ class DiscordInteractionService
                     ]],
                 ],
             ],
+            [
+                'name' => 'form',
+                'description' => 'Fill out one of the organization\'s forms.',
+                'contexts' => [0],
+                'options' => [[
+                    'name' => 'name',
+                    'description' => 'The form to fill out. Leave empty to see them all.',
+                    'type' => 3,
+                    'required' => false,
+                    'autocomplete' => true,
+                ]],
+            ],
+            [
+                'name' => 'link',
+                'description' => 'Link your Discord account to your PERSCOM account.',
+                'contexts' => [0],
+            ],
         ];
     }
 
@@ -128,6 +153,7 @@ class DiscordInteractionService
                 self::TYPE_COMMAND => self::command($payload),
                 self::TYPE_COMPONENT => self::component($payload),
                 self::TYPE_AUTOCOMPLETE => self::autocomplete($payload),
+                self::TYPE_MODAL_SUBMIT => self::submitForm($payload),
                 default => self::reply('That interaction is not supported.'),
             };
         } finally {
@@ -182,6 +208,8 @@ class DiscordInteractionService
             'roster' => self::roster($payload, $invoker),
             'events' => self::events($invoker),
             'rsvp' => self::rsvp($payload, $invoker),
+            'form' => self::form($invoker, self::option($payload, 'name')),
+            'link' => self::link($invoker),
             default => self::reply('That command is not supported.'),
         };
     }
@@ -202,8 +230,163 @@ class DiscordInteractionService
         return match ($arguments->shift()) {
             'rsvp' => self::rsvpButton($invoker, (string) $arguments->get(0), (string) $arguments->get(1)),
             'check-in' => self::checkInButton($invoker, (string) $arguments->get(0)),
+            'form' => self::formButton($invoker, (string) $arguments->get(0), $arguments->get(1)),
+            'submission' => self::decideSubmission($invoker, (string) $arguments->get(0), (string) $arguments->get(1)),
             default => self::reply('That button is not supported.'),
         };
+    }
+
+    /**
+     * Introduce the chosen form, or list the forms when none was chosen.
+     *
+     * @return array<string, mixed>
+     */
+    protected static function form(?User $invoker, int|string|null $formId = null): array
+    {
+        $available = DiscordFormService::available($invoker);
+
+        if (blank($formId) && $available->isEmpty()) {
+            return self::reply($invoker instanceof User
+                ? 'There are no forms to fill out in Discord right now.'
+                : 'There are no forms open to everyone right now. Members can use /link to see theirs.');
+        }
+
+        if (blank($formId) && $available->count() > 1) {
+            return self::reply('Which form would you like to fill out?', buttons: $available
+                ->take(25)
+                ->map(
+                    fn (Form $form): array => DiscordComponents::button(
+                        $form->name,
+                        sprintf('form:show:%d', $form->getKey()),
+                    ),
+                )
+                ->all());
+        }
+
+        $form = blank($formId) ? $available->first() : DiscordFormService::find($formId);
+
+        if (! $form instanceof Form) {
+            return self::reply('That form could not be found. Pick one from the suggestions.');
+        }
+
+        return DiscordFormService::canFill($form, $invoker) ? self::introduceForm($form) : self::notAllowed($invoker);
+    }
+
+    /**
+     * Show what the form is for, with a way to start it.
+     *
+     * @return array<string, mixed>
+     */
+    protected static function introduceForm(Form $form): array
+    {
+        $embed = DiscordEmbed::make()
+            ->title($form->name)
+            ->color(self::BRAND_COLOR)
+            ->description(DiscordFormService::introduction($form));
+
+        return self::reply(embeds: [$embed->toArray()], buttons: collect([
+            DiscordFormService::fitsInDiscord($form)
+                ? DiscordComponents::button(
+                    'Fill Out Here',
+                    sprintf('form:open:%d', $form->getKey()),
+                    DiscordComponents::SUCCESS,
+                )
+                : null,
+            DiscordComponents::link('Fill Out on the Web', DiscordFormService::url($form)),
+        ])->filter()->values()->all());
+    }
+
+    /**
+     * Show the form a button names, or open it as a pop-up.
+     *
+     * @return array<string, mixed>
+     */
+    protected static function formButton(?User $invoker, string $action, int|string|null $formId): array
+    {
+        $form = DiscordFormService::find($formId);
+
+        if ($action === 'open' && $form instanceof Form
+            && DiscordFormService::canFill($form, $invoker) && DiscordFormService::fitsInDiscord($form)) {
+            return ['type' => self::RESPONSE_MODAL, 'data' => DiscordFormService::modal($form)];
+        }
+
+        return self::form($invoker, (string) $formId);
+    }
+
+    /**
+     * Save a completed pop-up form.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    protected static function submitForm(array $payload): array
+    {
+        $invoker = self::invoker($payload);
+        $form = DiscordFormService::find(Str::after((string) data_get($payload, 'data.custom_id'), 'form:'));
+
+        if (! $form instanceof Form) {
+            return self::reply('This form is no longer open.');
+        }
+
+        if (! DiscordFormService::canFill($form, $invoker)) {
+            return self::notAllowed($invoker);
+        }
+
+        try {
+            DiscordFormService::submit($form, $payload, $invoker);
+        } catch (ValidationException $validationException) {
+            return self::reply(
+                collect(
+                    $validationException->errors(),
+                )->flatten()->prepend('Your answers were not sent:')->implode("\n"),
+                buttons: [DiscordComponents::button('Try Again', sprintf('form:open:%d', $form->getKey()))],
+            );
+        }
+
+        return self::reply($form->success_message ?: 'Thanks. Your answers were received.');
+    }
+
+    /**
+     * Record a reviewer's decision and redraw the review post.
+     *
+     * @return array<string, mixed>
+     */
+    protected static function decideSubmission(?User $invoker, string $decision, string $submissionId): array
+    {
+        $submission = Submission::query()->find($submissionId);
+
+        if (! $submission instanceof Submission) {
+            return self::reply('That submission could not be found.');
+        }
+
+        if (! $invoker instanceof User || ! $invoker->can('update', $submission)) {
+            return self::notAllowed($invoker);
+        }
+
+        if (! in_array($decision, ['approve', 'decline'], true)
+            || ! DiscordFormService::decide($submission, $decision === 'approve', $invoker)) {
+            return self::reply('That decision could not be recorded. Someone may have already decided it.');
+        }
+
+        return [
+            'type' => self::RESPONSE_UPDATE,
+            'data' => DiscordFormService::reviewMessage($submission, $invoker->display_name),
+        ];
+    }
+
+    /**
+     * Show the member where to link their account.
+     *
+     * @return array<string, mixed>
+     */
+    protected static function link(?User $invoker): array
+    {
+        return $invoker instanceof User
+            ? self::reply(sprintf('Your Discord account is linked to **%s**.', $invoker->name))
+            : self::reply(
+                'Sign in to PERSCOM, open the **Social** tab of your profile, and select **Connect Discord Account**.',
+                buttons: [self::profileLink()],
+            );
     }
 
     /**
@@ -528,6 +711,15 @@ class DiscordInteractionService
         $invoker = self::invoker($payload);
 
         $choices = match (true) {
+            data_get($focused, 'name') === 'name' => DiscordFormService::available($invoker)
+                ->filter(fn (Form $form): bool => Str::contains($form->name, $search, ignoreCase: true))
+                ->take(25)
+                ->map(
+                    fn (Form $form): array => [
+                        'name' => Str::limit($form->name, 97),
+                        'value' => (string) $form->getKey(),
+                    ],
+                ),
             ! $invoker instanceof User => collect(),
             data_get($focused, 'name') === 'unit' && self::canViewRoster($invoker) => Unit::query()
                 ->when(filled($search), fn (Builder $query): Builder => $query->where('name', 'like', '%'.$search.'%'))

@@ -9,6 +9,7 @@ use App\Models\Enums\AutomationTrigger;
 use App\Models\Enums\WebhookEvent;
 use App\Models\Submission;
 use App\Models\Webhook;
+use App\Services\DiscordFormService;
 use App\Services\WebhookService;
 use App\Traits\DispatchesAutomationEvents;
 
@@ -27,6 +28,8 @@ class SubmissionObserver
         if ($status = $submission->form?->submission_status) {
             $submission->statuses()->attach($status->getKey());
         }
+
+        DiscordFormService::queueForReview($submission);
 
         if (filled($submission->form)) {
             dispatch(new SendModelNotifications($submission->form, 'submission.created'));

@@ -67,6 +67,8 @@ use Stringable;
 #[Fillable([
     'id',
     'form_id',
+    'discord_sender_id',
+    'discord_sender_name',
     'read_at',
     'created_at',
     'updated_at',
