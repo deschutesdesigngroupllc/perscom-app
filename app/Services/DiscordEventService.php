@@ -5,21 +5,23 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Data\Events\OccurrenceData;
+use App\Filament\App\Resources\EventResource;
 use App\Jobs\Tenant\SyncDiscordEvent;
 use App\Models\DiscordEventPost;
 use App\Models\Enums\EventRegistrationStatus;
 use App\Models\Event;
 use App\Models\EventRegistration;
-use App\Pipes\ConvertHtmlToMarkdown;
 use App\Settings\IntegrationSettings;
 use App\Support\Brand;
 use App\Support\Discord\DiscordComponents;
 use App\Support\Discord\DiscordEmbed;
+use App\Support\TenantKey;
 use App\Support\TenantUrl;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Pipeline;
 use Illuminate\Support\Str;
 use Illuminate\Support\Uri;
 use JsonException;
@@ -63,10 +65,21 @@ class DiscordEventService
     }
 
     /**
+     * Get the posts recent enough to still be kept up to date.
+     *
+     * @return Builder<DiscordEventPost>
+     */
+    public static function kept(): Builder
+    {
+        return DiscordEventPost::query()->where('starts', '>=', now()->subDays(self::KEEP_DAYS_AFTER));
+    }
+
+    /**
      * Update the event's Discord posts and add the ones that are due.
      *
-     * @throws ConnectionException
-     * @throws JsonException
+     * @throws ConnectionException when Discord cannot be reached
+     * @throws JsonException when a message cannot be encoded
+     * @throws LockTimeoutException when another sync of the event runs too long
      */
     public static function sync(Event $event): void
     {
@@ -74,7 +87,7 @@ class DiscordEventService
             return;
         }
 
-        Cache::lock(sprintf('discord-event:%s:%s', tenant()?->getTenantKey() ?? 'central', $event->getKey()), 120)
+        Cache::lock(TenantKey::make('discord-event', $event->getKey()), 120)
             ->block(30, function () use ($event): void {
                 self::reconcile($event);
 
@@ -103,7 +116,7 @@ class DiscordEventService
             ->title($cancelled ? sprintf('Cancelled: %s', $event->name) : $event->name)
             ->url(self::url($occurrence))
             ->color($cancelled ? self::CANCELLED_COLOR : Brand::PRIMARY_HEX)
-            ->description(Str::limit(self::plain($event->description), 600))
+            ->description(Str::limit(DiscordEmbed::markdown($event->description), 600))
             ->thumbnail($event->image?->image_url)
             ->field('Starts', self::timestamp($occurrence))
             ->field('Location', $event->location)
@@ -151,24 +164,53 @@ class DiscordEventService
     public static function markShown(OccurrenceData $occurrence, array $message): void
     {
         DiscordEventPost::query()
-            ->where('event_id', $occurrence->event->getKey())
+            ->forEvent($occurrence->event)
             ->where('starts', $occurrence->starts)
-            ->update(['message_hash' => self::hash($message)]);
+            ->update(['message_hash' => self::messageHash($occurrence, $message)]);
+    }
+
+    /**
+     * Take the posts out of the server being left and forget them all.
+     *
+     * Dates that ended a while ago keep their message; nothing updates it again.
+     */
+    public static function forgetServer(int|string|null $guildId): void
+    {
+        if (filled($guildId)) {
+            self::kept()->get()->each(function (DiscordEventPost $post) use ($guildId): void {
+                rescue(function () use ($post, $guildId): void {
+                    self::remove(
+                        $post->channel_id,
+                        $post->message_id,
+                        $post->scheduled_event_id,
+                        (string) $guildId,
+                    );
+                }, report: false);
+            });
+        }
+
+        DiscordEventPost::query()->delete();
     }
 
     /**
      * Remove a post from Discord.
      *
-     * @throws ConnectionException
+     * @throws ConnectionException when Discord cannot be reached
      */
-    public static function remove(?string $channelId, ?string $messageId, ?string $scheduledEventId): void
-    {
+    public static function remove(
+        ?string $channelId,
+        ?string $messageId,
+        ?string $scheduledEventId,
+        ?string $guildId = null,
+    ): void {
+        $guildId ??= self::setting('discord_server');
+
         if (filled($channelId) && filled($messageId)) {
             DiscordService::deleteMessage($channelId, $messageId);
         }
 
-        if (filled($scheduledEventId) && filled(self::setting('discord_server'))) {
-            DiscordService::deleteScheduledEvent((string) self::setting('discord_server'), $scheduledEventId);
+        if (filled($scheduledEventId) && filled($guildId)) {
+            DiscordService::deleteScheduledEvent((string) $guildId, $scheduledEventId);
         }
     }
 
@@ -180,16 +222,15 @@ class DiscordEventService
      */
     protected static function reconcile(Event $event): void
     {
-        DiscordEventPost::query()
-            ->where('event_id', $event->getKey())
-            ->where('starts', '>=', now()->subDays(self::KEEP_DAYS_AFTER))
+        self::kept()
+            ->forEvent($event)
             ->get()
             ->each(function (DiscordEventPost $post) use ($event): void {
                 $occurrence = $event->repeats
                     ? EventOccurrenceService::find($event, $post->starts)
                     : EventOccurrenceService::nearest($event);
 
-                if (! $occurrence instanceof OccurrenceData) {
+                if (! $occurrence instanceof OccurrenceData || self::isRepeated($post, $occurrence)) {
                     self::remove($post->channel_id, $post->message_id, $post->scheduled_event_id);
                     $post->delete();
 
@@ -198,8 +239,66 @@ class DiscordEventService
 
                 $post->fill(['starts' => $occurrence->starts, 'ends' => $occurrence->ends])->save();
 
+                self::followChannel($post, $occurrence);
                 self::refresh($post, $occurrence);
             });
+    }
+
+    /**
+     * Determine whether another post already stands for the occurrence.
+     */
+    protected static function isRepeated(DiscordEventPost $post, OccurrenceData $occurrence): bool
+    {
+        return ! $post->starts->equalTo($occurrence->starts)
+            && DiscordEventPost::query()
+                ->forEvent($occurrence->event)
+                ->where('starts', $occurrence->starts)
+                ->exists();
+    }
+
+    /**
+     * Move the post's message to the events channel when that has changed.
+     *
+     * A date that has ended is taken down without being posted again.
+     *
+     * @throws ConnectionException when Discord cannot be reached
+     * @throws JsonException when a message cannot be encoded
+     */
+    protected static function followChannel(DiscordEventPost $post, OccurrenceData $occurrence): void
+    {
+        if (blank($post->message_id) || $post->channel_id === (string) self::setting('event_channel')) {
+            return;
+        }
+
+        DiscordService::deleteMessage((string) $post->channel_id, $post->message_id);
+        $post->update(['message_id' => null, 'channel_id' => null, 'message_hash' => null]);
+
+        if (! $occurrence->hasEnded()) {
+            self::postMessage($post, $occurrence);
+        }
+    }
+
+    /**
+     * Post the occurrence's message when it has none in the events channel.
+     *
+     * @throws ConnectionException when Discord cannot be reached
+     * @throws JsonException when a message cannot be encoded
+     */
+    protected static function postMessage(DiscordEventPost $post, OccurrenceData $occurrence): void
+    {
+        $channelId = (string) self::setting('event_channel');
+
+        if (filled($post->message_id) || blank($channelId)) {
+            return;
+        }
+
+        $message = self::message($occurrence);
+
+        $post->fill([
+            'message_id' => DiscordService::postMessage($channelId, $message),
+            'channel_id' => $channelId,
+            'message_hash' => self::messageHash($occurrence, $message),
+        ])->save();
     }
 
     /**
@@ -215,15 +314,7 @@ class DiscordEventService
             'starts' => $occurrence->starts,
         ], ['ends' => $occurrence->ends]);
 
-        if (blank($post->message_id) && filled($channelId = self::setting('event_channel'))) {
-            $message = self::message($occurrence);
-
-            $post->fill([
-                'message_id' => DiscordService::postMessage((string) $channelId, $message),
-                'channel_id' => $channelId,
-                'message_hash' => self::hash($message),
-            ])->save();
-        }
+        self::postMessage($post, $occurrence);
 
         if (blank($post->scheduled_event_id) && self::setting('sync_events') && $occurrence->starts->isFuture()) {
             $scheduled = self::scheduledEvent($occurrence);
@@ -247,19 +338,22 @@ class DiscordEventService
     protected static function refresh(DiscordEventPost $post, OccurrenceData $occurrence): void
     {
         $message = self::message($occurrence);
+        $messageHash = self::messageHash($occurrence, $message);
 
-        if (filled($post->message_id) && $post->message_hash !== self::hash($message)
+        if (filled($post->message_id) && $post->message_hash !== $messageHash
             && DiscordService::updateMessage((string) $post->channel_id, $post->message_id, $message)) {
-            $post->update(['message_hash' => self::hash($message)]);
+            $post->update(['message_hash' => $messageHash]);
         }
 
-        if (blank($post->scheduled_event_id) || ! $occurrence->starts->isFuture()) {
+        $isListed = (bool) self::setting('sync_events');
+
+        if (blank($post->scheduled_event_id) || ($isListed && ! $occurrence->starts->isFuture())) {
             return;
         }
 
         $guildId = (string) self::setting('discord_server');
 
-        if ($occurrence->isCancelled()) {
+        if (! $isListed || $occurrence->isCancelled()) {
             DiscordService::deleteScheduledEvent($guildId, $post->scheduled_event_id);
             $post->update(['scheduled_event_id' => null, 'scheduled_event_hash' => null]);
 
@@ -275,7 +369,7 @@ class DiscordEventService
     }
 
     /**
-     * The occurrence as an entry for the server's own Events list.
+     * Build the occurrence's entry for the server's own Events list.
      *
      * @return array<string, mixed>
      */
@@ -288,7 +382,7 @@ class DiscordEventService
 
         return [
             'name' => Str::limit($event->name, 97),
-            'description' => Str::limit(self::plain($event->description), 800)."\n\n".self::url($occurrence),
+            'description' => Str::limit(DiscordEmbed::markdown($event->description), 800)."\n\n".self::url($occurrence),
             'scheduled_start_time' => $occurrence->starts->toIso8601String(),
             'scheduled_end_time' => $ends->toIso8601String(),
             'privacy_level' => 2,
@@ -299,7 +393,7 @@ class DiscordEventService
     }
 
     /**
-     * The RSVP and check-in buttons that work at this moment.
+     * Get the RSVP and check-in buttons that work at this moment.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -358,6 +452,8 @@ class DiscordEventService
     }
 
     /**
+     * List the first names and count the rest.
+     *
      * @param  Collection<int, string>  $names
      */
     protected static function names(Collection $names): string
@@ -381,22 +477,33 @@ class DiscordEventService
 
     protected static function url(OccurrenceData $occurrence): string
     {
-        return Uri::of(TenantUrl::to((string) $occurrence->event->relative_url))
+        $path = EventResource::getUrl('view', ['record' => $occurrence->event], isAbsolute: false, panel: 'app');
+
+        return Uri::of(TenantUrl::to($path))
             ->withQuery(['occurrence' => $occurrence->starts->getTimestamp()])
             ->value();
     }
 
-    protected static function plain(?string $html): string
+    /**
+     * Hash the occurrence's message to tell later whether it has changed.
+     *
+     * The image counts by its path, because its link can be signed anew each time.
+     *
+     * @param  array<string, mixed>  $message
+     *
+     * @throws JsonException when the message cannot be encoded
+     */
+    protected static function messageHash(OccurrenceData $occurrence, array $message): string
     {
-        return filled($html)
-            ? (string) Pipeline::send($html)->through([ConvertHtmlToMarkdown::class])->thenReturn()
-            : '';
+        return self::hash(data_set($message, 'embeds.0.thumbnail', $occurrence->event->image?->path));
     }
 
     /**
+     * Hash a payload sent to Discord.
+     *
      * @param  array<string, mixed>  $payload
      *
-     * @throws JsonException
+     * @throws JsonException when the payload cannot be encoded
      */
     protected static function hash(array $payload): string
     {

@@ -6,9 +6,9 @@ namespace App\Actions\Integrations;
 
 use App\Exceptions\IntegrationConnectionException;
 use App\Models\Tenant;
+use App\Services\DiscordEventService;
 use App\Services\DiscordFormService;
 use App\Settings\IntegrationSettings;
-use Illuminate\Support\Arr;
 
 class ConnectDiscordServer
 {
@@ -43,24 +43,15 @@ class ConnectDiscordServer
         $changedServer = data_get($current, 'discord_server') !== $guildId;
 
         $settings->discord_settings = [
-            ...$changedServer ? self::withoutServerDetails($current) : $current,
+            ...$changedServer ? DiscordFormService::withoutServerDetails($current) : $current,
             'discord_enabled' => true,
             'discord_server' => $guildId,
             'discord_server_name' => $guildName,
         ];
         $settings->save();
-    }
 
-    /**
-     * Drop the settings that only make sense in the previous server.
-     *
-     * @param  array<string, mixed>  $settings
-     * @return array<string, mixed>
-     */
-    protected static function withoutServerDetails(array $settings): array
-    {
-        return DiscordFormService::withoutChannels(
-            Arr::except($settings, ['discord_channel', 'event_channel', 'channel_routes', 'managed_roles']),
-        );
+        if ($changedServer) {
+            DiscordEventService::forgetServer(data_get($current, 'discord_server'));
+        }
     }
 }

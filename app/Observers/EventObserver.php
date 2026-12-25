@@ -50,7 +50,7 @@ class EventObserver
     public function deleting(Event $event): void
     {
         DiscordEventPost::query()
-            ->where('event_id', $event->getKey())
+            ->forEvent($event)
             ->get()
             ->each(fn (DiscordEventPost $post): mixed => dispatch(new RemoveDiscordEventPost(
                 $post->channel_id,

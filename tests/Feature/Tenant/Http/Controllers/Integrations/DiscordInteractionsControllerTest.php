@@ -273,6 +273,23 @@ class DiscordInteractionsControllerTest extends TenantTestCase
         ]);
     }
 
+    public function test_checking_in_to_a_repeating_date_shows_the_member_at_once(): void
+    {
+        $member = $this->linkedMember();
+        $event = $this->repeatingEvent();
+        $starts = Date::parse('2026-06-25 20:00:00');
+        $this->travelTo($starts->copy()->subMinutes(10));
+
+        $response = $this->interact(
+            $this->button(sprintf('check-in:%d|%d', $event->getKey(), $starts->getTimestamp())),
+        )->assertJsonPath('type', 7);
+
+        $this->assertSame(
+            $member->display_name,
+            collect($response->json('data.embeds.0.fields'))->firstWhere('name', 'Checked In (1)')['value'] ?? null,
+        );
+    }
+
     public function test_checking_in_early_is_refused(): void
     {
         $this->linkedMember();
@@ -368,6 +385,107 @@ class DiscordInteractionsControllerTest extends TenantTestCase
             ->assertJsonPath('data.components.0.components.0.label', 'Try Again');
 
         $this->assertDatabaseEmpty('submissions');
+    }
+
+    public function test_a_member_with_the_default_role_can_open_a_private_form(): void
+    {
+        $form = $this->offeredForm(['is_public' => false]);
+        User::factory()->createQuietly(['approved' => true, 'discord_user_id' => 'discord-recruit']);
+
+        $this->interact($this->button(sprintf('form:open:%d', $form->getKey()), 'discord-recruit'))
+            ->assertJsonPath('type', 9);
+    }
+
+    public function test_a_member_without_access_is_refused_a_private_form(): void
+    {
+        $form = $this->offeredForm(['is_public' => false]);
+        User::factory()->withoutRoles()->createQuietly(['approved' => true, 'discord_user_id' => 'discord-guest']);
+        $refusal = 'You do not have permission to do that in PERSCOM.';
+
+        $this->interact($this->button(sprintf('form:open:%d', $form->getKey()), 'discord-guest'))
+            ->assertJsonPath('data.content', $refusal);
+        $this->interact($this->modalSubmit($form, 'Hello', 'discord-guest'))
+            ->assertJsonPath('data.content', $refusal);
+
+        $this->assertDatabaseEmpty('submissions');
+    }
+
+    public function test_the_form_command_says_when_there_are_no_forms(): void
+    {
+        $this->offeredForm(['is_public' => false]);
+
+        $this->interact($this->command('form', invoker: 'stranger'))->assertJsonPath(
+            'data.content',
+            'There are no forms open to everyone right now. Members can use /link to see theirs.',
+        );
+    }
+
+    public function test_the_form_command_introduces_the_only_form(): void
+    {
+        $this->offeredForm(['is_public' => true, 'name' => 'Application']);
+
+        $this->interact($this->command('form', invoker: 'stranger'))
+            ->assertJsonPath('data.embeds.0.title', 'Application')
+            ->assertJsonPath('data.components.0.components.*.label', ['Fill Out Here', 'Fill Out on the Web']);
+    }
+
+    public function test_the_form_command_offers_a_choice_of_several_forms(): void
+    {
+        $this->offeredForm(['is_public' => true, 'name' => 'Application']);
+        $this->offeredForm(['is_public' => true, 'name' => 'Leave Request']);
+
+        $this->interact($this->command('form', invoker: 'stranger'))
+            ->assertJsonPath('data.content', 'Which form would you like to fill out?')
+            ->assertJsonPath('data.components.0.components.*.label', ['Application', 'Leave Request']);
+    }
+
+    public function test_the_form_command_introduces_the_chosen_form(): void
+    {
+        $this->offeredForm(['is_public' => true, 'name' => 'Application']);
+        $chosen = $this->offeredForm(['is_public' => true, 'name' => 'Leave Request']);
+
+        $this->interact($this->command('form', [
+            ['name' => 'name', 'type' => 3, 'value' => (string) $chosen->getKey()],
+        ], invoker: 'stranger'))->assertJsonPath('data.embeds.0.title', 'Leave Request');
+    }
+
+    public function test_a_form_discord_cannot_show_only_links_to_the_web(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+        $form->fields()->attach(
+            Field::factory()->createQuietly(['type' => FieldType::FIELD_FILE, 'hidden' => false]),
+        );
+
+        $this->interact($this->command('form', invoker: 'stranger'))
+            ->assertJsonPath('data.components.0.components.*.label', ['Fill Out on the Web']);
+    }
+
+    public function test_form_autocomplete_suggests_public_forms_to_unlinked_users(): void
+    {
+        $public = $this->offeredForm(['is_public' => true, 'name' => 'Application']);
+        $this->offeredForm(['is_public' => false, 'name' => 'Leave Request']);
+
+        $this->autocomplete('form', 'name', 'stranger')->assertJsonPath(
+            'data.choices',
+            [['name' => 'Application', 'value' => (string) $public->getKey()]],
+        );
+    }
+
+    public function test_link_tells_a_linked_member_which_account_it_is(): void
+    {
+        User::factory()->createQuietly(
+            ['name' => 'Jabari Willms', 'approved' => true, 'discord_user_id' => 'discord-recruit'],
+        );
+
+        $this->interact($this->command('link', invoker: 'discord-recruit'))
+            ->assertJsonPath('data.content', 'Your Discord account is linked to **Jabari Willms**.');
+    }
+
+    public function test_link_shows_an_unlinked_user_where_to_connect(): void
+    {
+        $this->interact($this->command('link', invoker: 'stranger'))
+            ->assertJsonPath('data.flags', 64)
+            ->assertJsonPath('data.components.0.components.0.label', 'Open Your Profile');
     }
 
     public function test_only_a_reviewer_can_decide_a_submission(): void
@@ -468,6 +586,8 @@ class DiscordInteractionsControllerTest extends TenantTestCase
     }
 
     /**
+     * Create a form with one question and offer it in Discord.
+     *
      * @param  array<string, mixed>  $attributes
      */
     protected function offeredForm(array $attributes): Form
@@ -486,6 +606,7 @@ class DiscordInteractionsControllerTest extends TenantTestCase
             ...$settings->discord_settings ?? [],
             'discord_enabled' => true,
             'forms' => [
+                ...(array) data_get($settings->discord_settings, 'forms'),
                 ['form_id' => $form->getKey(), 'approved_status' => Status::factory()->createQuietly()->getKey()],
             ],
         ];

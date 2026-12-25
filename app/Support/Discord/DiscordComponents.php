@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Discord;
 
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 final class DiscordComponents
@@ -23,6 +24,8 @@ final class DiscordComponents
     private const int LABEL_LIMIT = 80;
 
     /**
+     * Build a button that sends its id back when pressed.
+     *
      * @return array{type: int, style: int, label: string, custom_id: string}
      */
     public static function button(string $label, string $customId, int $style = self::SECONDARY): array
@@ -36,6 +39,8 @@ final class DiscordComponents
     }
 
     /**
+     * Build a button that opens a web page.
+     *
      * @return array{type: int, style: int, label: string, url: string}
      */
     public static function link(string $label, string $url): array
@@ -58,7 +63,7 @@ final class DiscordComponents
     {
         return collect($buttons)
             ->chunk(self::BUTTONS_PER_ROW)
-            ->map(fn ($row): array => ['type' => 1, 'components' => $row->values()->all()])
+            ->map(fn (Collection $row): array => ['type' => 1, 'components' => $row->values()->all()])
             ->values()
             ->all();
     }

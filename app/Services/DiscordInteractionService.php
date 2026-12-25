@@ -125,8 +125,12 @@ class DiscordInteractionService
     }
 
     /**
+     * Answer an interaction sent by Discord.
+     *
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
+     *
+     * @throws JsonException when an event post cannot be encoded
      */
     public static function handle(array $payload): array
     {
@@ -390,6 +394,8 @@ class DiscordInteractionService
     }
 
     /**
+     * Build the button that opens the member's own profile.
+     *
      * @return array{type: int, style: int, label: string, url: string}
      */
     protected static function profileLink(): array
@@ -437,6 +443,8 @@ class DiscordInteractionService
     }
 
     /**
+     * Run a button's action on its event date and redraw the post.
+     *
      * @param  Closure(OccurrenceData, User): mixed  $action
      * @return array<string, mixed>
      *
@@ -460,6 +468,7 @@ class DiscordInteractionService
             return self::reply($exception->getMessage());
         }
 
+        $occurrence = self::viewableOccurrence($invoker, $key) ?? $occurrence;
         $message = DiscordEventService::message($occurrence);
         DiscordEventService::markShown($occurrence, $message);
 
@@ -467,7 +476,7 @@ class DiscordInteractionService
     }
 
     /**
-     * The occurrence a button belongs to, when the member may see its event.
+     * Find the occurrence a button belongs to, when the member may see it.
      */
     protected static function viewableOccurrence(User $member, string $key): ?OccurrenceData
     {
@@ -489,7 +498,7 @@ class DiscordInteractionService
     protected static function profile(array $payload, ?User $invoker): array
     {
         $discordId = (string) (self::option($payload, 'member') ?? data_get($payload, 'member.user.id'));
-        $member = User::query()->where('discord_user_id', $discordId)->first();
+        $member = User::query()->linkedToDiscord($discordId)->first();
 
         if (! $member instanceof User) {
             return self::reply('That Discord account is not linked to a member. Members can link Discord from their PERSCOM profile.');
@@ -699,7 +708,7 @@ class DiscordInteractionService
     }
 
     /**
-     * Suggest units or events for the focused command option.
+     * Suggest forms, units, or events for the focused command option.
      *
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
@@ -712,7 +721,8 @@ class DiscordInteractionService
 
         $choices = match (true) {
             data_get($focused, 'name') === 'name' => DiscordFormService::available($invoker)
-                ->filter(fn (Form $form): bool => Str::contains($form->name, $search, ignoreCase: true))
+                ->filter(fn (Form $form): bool => blank($search)
+                    || Str::contains($form->name, $search, ignoreCase: true))
                 ->take(25)
                 ->map(
                     fn (Form $form): array => [
@@ -771,7 +781,7 @@ class DiscordInteractionService
         $discordId = (string) data_get($payload, 'member.user.id');
 
         $user = filled($discordId)
-            ? User::query()->where('discord_user_id', $discordId)->where('approved', true)->first()
+            ? User::query()->linkedToDiscord($discordId)->where('approved', true)->first()
             : null;
 
         if ($user instanceof User) {

@@ -6,9 +6,11 @@ namespace App\Filament\App\Clusters\Integrations\Pages;
 
 use App\Actions\Integrations\DisconnectDiscordServer;
 use App\Actions\Integrations\DisconnectSlackWorkspace;
+use App\Exceptions\DiscordRateLimitException;
 use App\Filament\App\Clusters\Integrations;
 use App\Jobs\Tenant\SyncDiscordMember;
 use App\Models\Enums\DiscordPostType;
+use App\Models\Enums\DiscordRoleType;
 use App\Models\Form;
 use App\Models\Status;
 use App\Models\Unit;
@@ -25,6 +27,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Section;
@@ -34,6 +37,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Foundation\Bus\PendingDispatch;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\App;
@@ -142,12 +146,13 @@ class ConnectedServices extends SettingsPage
                                             'discord_settings.sync_roles',
                                         ),
                                     )
-                                    ->options([
-                                        'position' => 'Position',
-                                        'specialty' => 'Specialty',
-                                        'status' => 'Status',
-                                        'qualification' => 'Qualifications',
-                                    ])
+                                    ->options(
+                                        collect(DiscordRoleType::cases())->mapWithKeys(
+                                            fn (DiscordRoleType $type): array => [
+                                                $type->value => $type->getLabel(),
+                                            ],
+                                        )->all(),
+                                    )
                                     ->columns(2)
                                     ->helperText(
                                         'Give members a role for each of these, too.',
@@ -418,9 +423,10 @@ class ConnectedServices extends SettingsPage
                         $this->channelSelect('channel')
                             ->required()
                             ->helperText('Where to post.'),
-                        Select::make('types')
+                        ToggleButtons::make('types')
                             ->label('Posts')
                             ->multiple()
+                            ->inline()
                             ->required()
                             ->options(
                                 collect(DiscordPostType::cases())->mapWithKeys(
@@ -436,7 +442,8 @@ class ConnectedServices extends SettingsPage
                             ->placeholder('Everyone')
                             ->options(fn (): Collection => Unit::query()->pluck('name', 'id'))
                             ->helperText(
-                                'Only post about members of this unit and the units beneath it.',
+                                'Only post about members of this unit and the units beneath it. '
+                                .'Announcements ignore the unit.',
                             ),
                     ]),
             ]);
@@ -456,9 +463,12 @@ class ConnectedServices extends SettingsPage
     }
 
     /**
-     * The text and announcement channels in the connected server, by id.
+     * Get the connected server's text and announcement channels, by id.
      *
      * @return Collection<string, string>
+     *
+     * @throws ConnectionException when Discord cannot be reached
+     * @throws DiscordRateLimitException when Discord refuses the request for being too frequent
      */
     protected function discordChannels(): Collection
     {

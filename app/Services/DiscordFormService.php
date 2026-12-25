@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Filament\App\Pages\Forms\Submit as SubmitForm;
+use App\Filament\App\Resources\SubmissionResource;
 use App\Filament\Public\Pages\Forms\Submit;
 use App\Jobs\Tenant\PostDiscordSubmission;
 use App\Jobs\Tenant\SendDiscordSubmissionDecision;
@@ -14,7 +15,6 @@ use App\Models\Form;
 use App\Models\Status;
 use App\Models\Submission;
 use App\Models\User;
-use App\Pipes\ConvertHtmlToMarkdown;
 use App\Settings\IntegrationSettings;
 use App\Settings\OrganizationSettings;
 use App\Settings\RegistrationSettings;
@@ -22,16 +22,19 @@ use App\Support\Brand;
 use App\Support\Discord\DiscordComponents;
 use App\Support\Discord\DiscordEmbed;
 use App\Support\Discord\DiscordModal;
+use App\Support\TenantKey;
 use App\Support\TenantUrl;
+use Filament\Facades\Filament;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Pipeline;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 use function in_array;
 use function sprintf;
@@ -51,7 +54,7 @@ class DiscordFormService
     /**
      * Get the forms offered in Discord that the person may fill out.
      *
-     * Public forms are open to anyone in the server; others need a member who can view them.
+     * Public forms are open to anyone in the server; others need a member.
      *
      * @return Collection<int, Form>
      */
@@ -70,9 +73,20 @@ class DiscordFormService
         return self::offered()->first(fn (Form $form): bool => (string) $form->getKey() === (string) $formId);
     }
 
+    /**
+     * Determine whether the person may fill out the form.
+     *
+     * The member must be signed in, since their access to the web page decides.
+     */
     public static function canFill(Form $form, ?User $member): bool
     {
-        return $form->is_public || ($member?->can('view', $form) ?? false);
+        if ($form->is_public) {
+            return true;
+        }
+
+        Filament::setCurrentPanel('app');
+
+        return $member instanceof User && SubmitForm::canAccess();
     }
 
     /**
@@ -114,7 +128,7 @@ class DiscordFormService
     public static function submit(Form $form, array $payload, ?User $member): Submission
     {
         $discordId = (string) data_get($payload, 'member.user.id');
-        $limiter = sprintf('discord-form:%s:%s', tenant()?->getTenantKey() ?? 'central', $discordId);
+        $limiter = TenantKey::make('discord-form', $discordId);
 
         if (! RateLimiter::attempt($limiter, Submit::SUBMISSIONS_PER_MINUTE, fn (): bool => true)) {
             throw ValidationException::withMessages(
@@ -153,11 +167,7 @@ class DiscordFormService
     {
         return collect([$form->description, $form->instructions])
             ->filter()
-            ->map(
-                fn (string $html): string => (string) Pipeline::send($html)->through(
-                    [ConvertHtmlToMarkdown::class],
-                )->thenReturn(),
-            )
+            ->map(fn (string $html): string => DiscordEmbed::markdown($html))
             ->implode("\n\n");
     }
 
@@ -174,15 +184,30 @@ class DiscordFormService
     /**
      * Post the submission to its form's review channel.
      *
-     * @throws ConnectionException
+     * @throws ConnectionException when Discord cannot be reached
+     * @throws RuntimeException when Discord does not accept the post
      */
     public static function postForReview(Submission $submission): void
     {
-        $channel = self::option($submission->form_id, 'channel');
+        $channel = (string) self::option($submission->form_id, 'channel');
 
-        if (filled($channel)) {
-            DiscordService::postMessage((string) $channel, self::reviewMessage($submission));
+        if (blank($channel)) {
+            return;
         }
+
+        $messageId = DiscordService::postMessage($channel, self::reviewMessage($submission));
+
+        if ($messageId === null) {
+            throw new RuntimeException(
+                sprintf('Discord did not accept the review post for submission %d.', $submission->getKey()),
+            );
+        }
+
+        Cache::put(
+            self::reviewPostKey($submission),
+            ['channel' => $channel, 'message' => $messageId],
+            now()->addYear(),
+        );
     }
 
     /**
@@ -201,20 +226,19 @@ class DiscordFormService
                 false => '#DC2626',
                 default => Brand::PRIMARY_HEX,
             })
-            ->field('Submitted By', self::submitter($submission), inline: false);
+            ->field('Submitted By', self::submitter($submission), inline: false)
+            ->field('Decision', $decision === null ? null : collect([
+                Status::query()->whereKey(
+                    self::option($submission->form_id, $decision ? 'approved_status' : 'declined_status'),
+                )->value('name'),
+                filled($decidedBy) ? sprintf('by %s', $decidedBy) : null,
+            ])->filter()->implode(' '), inline: false);
 
         self::reviewableFields($submission)->each(fn (Field $field): DiscordEmbed => $embed->field(
             $field->name,
             self::answer($field, $submission->getAttribute($field->key)),
             inline: false,
         ));
-
-        $embed->field('Decision', $decision === null ? null : collect([
-            Status::query()->whereKey(
-                self::option($submission->form_id, $decision ? 'approved_status' : 'declined_status'),
-            )->value('name'),
-            filled($decidedBy) ? sprintf('by %s', $decidedBy) : null,
-        ])->filter()->implode(' '), inline: false);
 
         return [
             'embeds' => [$embed->toArray()],
@@ -233,7 +257,9 @@ class DiscordFormService
                         DiscordComponents::DANGER,
                     )
                     : null,
-                DiscordComponents::link('Open in PERSCOM', TenantUrl::to((string) $submission->relative_url)),
+                DiscordComponents::link('Open in PERSCOM', TenantUrl::to(
+                    SubmissionResource::getUrl('view', ['record' => $submission], isAbsolute: false, panel: 'app'),
+                )),
             ])->filter()->values()->all()),
             'allowed_mentions' => ['parse' => []],
         ];
@@ -250,31 +276,39 @@ class DiscordFormService
             return false;
         }
 
-        $lock = sprintf(
-            'discord-submission-decision:%s:%d',
-            tenant()?->getTenantKey() ?? 'central',
-            $submission->getKey(),
-        );
+        $lock = TenantKey::make('discord-submission-decision', $submission->getKey());
 
         return (bool) Cache::lock($lock, 10)->get(function () use ($submission, $approve, $reviewer, $statusId): bool {
             if (self::decision($submission) !== null) {
                 return false;
             }
 
-            $submission->statuses()->attach($statusId, [
-                'text' => sprintf('%s in Discord by %s.', $approve ? 'Approved' : 'Declined', $reviewer->name),
-            ]);
-
-            dispatch(new SendDiscordSubmissionDecision($submission, $approve));
-
-            return true;
+            return self::recordStatus(
+                $submission,
+                (int) $statusId,
+                sprintf('%s in Discord by %s.', $approve ? 'Approved' : 'Declined', $reviewer->name),
+            );
         });
+    }
+
+    /**
+     * Give the submission a status chosen in PERSCOM.
+     *
+     * A status that approves or declines it also redraws its review post in Discord.
+     */
+    public static function changeStatus(Submission $submission, int $statusId, ?string $text, ?User $reviewer): void
+    {
+        if (self::recordStatus($submission, $statusId, $text)) {
+            rescue(function () use ($submission, $reviewer): void {
+                self::redrawReviewPost($submission, $reviewer?->display_name);
+            });
+        }
     }
 
     /**
      * Send the decision to whoever submitted the form.
      *
-     * @throws ConnectionException
+     * @throws ConnectionException when Discord cannot be reached
      */
     public static function sendDecision(Submission $submission, bool $approved): void
     {
@@ -312,14 +346,21 @@ class DiscordFormService
     }
 
     /**
-     * Forget the review channels of the server being left.
+     * Drop the settings that only make sense in the server being left.
      *
      * @param  array<string, mixed>  $discordSettings
      * @return array<string, mixed>
      */
-    public static function withoutChannels(array $discordSettings): array
+    public static function withoutServerDetails(array $discordSettings): array
     {
-        return collect($discordSettings)
+        return collect(Arr::except($discordSettings, [
+            'discord_server',
+            'discord_server_name',
+            'discord_channel',
+            'event_channel',
+            'channel_routes',
+            'managed_roles',
+        ]))
             ->when(
                 filled(data_get($discordSettings, 'forms')),
                 fn (Collection $settings): Collection => $settings->put('forms', collect(
@@ -332,19 +373,61 @@ class DiscordFormService
     }
 
     /**
+     * Add the status, telling the person when it changes the decision.
+     */
+    protected static function recordStatus(Submission $submission, int $statusId, ?string $text): bool
+    {
+        $previous = self::decision($submission);
+        $submission->statuses()->attach($statusId, ['text' => $text]);
+        $decision = self::decision($submission);
+
+        if ($decision === null || $decision === $previous) {
+            return false;
+        }
+
+        dispatch(new SendDiscordSubmissionDecision($submission, $decision));
+
+        return true;
+    }
+
+    /**
+     * Update the submission's review post when it is in the current channel.
+     *
+     * @throws ConnectionException when Discord cannot be reached
+     */
+    protected static function redrawReviewPost(Submission $submission, ?string $decidedBy): void
+    {
+        $post = Cache::get(self::reviewPostKey($submission));
+        $channel = (string) self::option($submission->form_id, 'channel');
+
+        if (filled($channel) && data_get($post, 'channel') === $channel) {
+            DiscordService::updateMessage(
+                $channel,
+                (string) data_get($post, 'message'),
+                self::reviewMessage($submission, $decidedBy),
+            );
+        }
+    }
+
+    protected static function reviewPostKey(Submission $submission): string
+    {
+        return TenantKey::make('discord-review-post', $submission->getKey());
+    }
+
+    /**
      * Find the member who has linked the Discord account since submitting.
      */
     protected static function linkedMember(?string $discordId): ?User
     {
-        return filled($discordId) ? User::query()->firstWhere('discord_user_id', $discordId) : null;
+        return filled($discordId) ? User::query()->linkedToDiscord($discordId)->first() : null;
     }
 
     /**
-     * Whether the submission was approved or declined, or null while it waits.
+     * Get whether the submission was last approved, or null while it waits.
      */
     protected static function decision(Submission $submission): ?bool
     {
-        $statusId = $submission->statuses()->reorder()->whereKey(collect([
+        $statusId = $submission->statuses()->reorder('model_has_statuses.id', 'desc')->whereKey(collect([
             self::option($submission->form_id, 'approved_status'),
             self::option($submission->form_id, 'declined_status'),
         ])->filter()->all())->value('statuses.id');
@@ -366,6 +449,8 @@ class DiscordFormService
     }
 
     /**
+     * Get the questions whose answers a reviewer sees.
+     *
      * @return Collection<int, Field>
      */
     protected static function reviewableFields(Submission $submission): Collection
@@ -399,6 +484,8 @@ class DiscordFormService
     }
 
     /**
+     * Get the questions the person is asked.
+     *
      * @return Collection<int, Field>
      */
     protected static function fields(Form $form): Collection
@@ -469,7 +556,7 @@ class DiscordFormService
     }
 
     /**
-     * The form's own rules plus what each question type accepts.
+     * Build the form's own rules plus what each question type accepts.
      *
      * @return array<string, array<int, mixed>>
      */
@@ -496,6 +583,8 @@ class DiscordFormService
     }
 
     /**
+     * Get the forms set up to be offered in Discord.
+     *
      * @return Collection<int, Form>
      */
     protected static function offered(): Collection
@@ -514,6 +603,8 @@ class DiscordFormService
     }
 
     /**
+     * Get how each offered form is set up.
+     *
      * @return Collection<int, array<string, mixed>>
      */
     protected static function options(): Collection

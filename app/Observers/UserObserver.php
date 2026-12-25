@@ -55,8 +55,6 @@ class UserObserver
 
         $this->initializeCustomFields($user);
 
-        DiscordRecognitionService::queue($user);
-
         Webhook::query()->whereJsonContains('events', [WebhookEvent::USER_CREATED->value])->each(function (Webhook $webhook) use ($user): void {
             WebhookService::dispatch($webhook, WebhookEvent::USER_CREATED->value, $user);
         });
@@ -72,6 +70,12 @@ class UserObserver
 
             Notification::send($user, new ApprovalRequired);
             Notification::send(User::role(Utils::getSuperAdminName())->get(), new AdminApprovalRequired($user));
+        }
+
+        $stored = $user->fresh();
+
+        if ($stored instanceof User) {
+            DiscordRecognitionService::queue($stored);
         }
 
         Metric::increment(UserCreationMetric::class);

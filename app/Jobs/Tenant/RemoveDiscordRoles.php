@@ -24,11 +24,11 @@ class RemoveDiscordRoles implements ShouldQueue
     }
 
     /**
-     * Queue the cleanup when role sync is on.
+     * Queue the cleanup when PERSCOM has given out roles.
      */
     public static function dispatchFor(string $discordUserId): void
     {
-        if (DiscordRoleSyncService::isEnabled()) {
+        if (DiscordRoleSyncService::hasManagedRoles()) {
             dispatch(new self($discordUserId));
         }
     }
@@ -38,7 +38,7 @@ class RemoveDiscordRoles implements ShouldQueue
      */
     public function handle(): void
     {
-        if (User::query()->where('discord_user_id', $this->discordUserId)->exists()) {
+        if (User::query()->linkedToDiscord($this->discordUserId)->exists()) {
             return;
         }
 

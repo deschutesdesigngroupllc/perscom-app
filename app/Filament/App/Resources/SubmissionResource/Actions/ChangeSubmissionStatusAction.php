@@ -6,10 +6,12 @@ namespace App\Filament\App\Resources\SubmissionResource\Actions;
 
 use App\Models\Status;
 use App\Models\Submission;
+use App\Services\DiscordFormService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 
 class ChangeSubmissionStatusAction extends Action
@@ -39,7 +41,12 @@ class ChangeSubmissionStatusAction extends Action
             ])
             ->successNotificationTitle('Status Updated')
             ->action(function (Action $action, Submission $record, array $data): void {
-                $record->statuses()->attach((int) $data['status_id'], ['text' => filled($data['text'] ?? null) ? $data['text'] : null]);
+                DiscordFormService::changeStatus(
+                    $record,
+                    (int) $data['status_id'],
+                    filled($data['text'] ?? null) ? $data['text'] : null,
+                    Auth::user(),
+                );
 
                 $action->success();
             });

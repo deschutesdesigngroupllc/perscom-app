@@ -42,6 +42,7 @@ class SyncDiscordEvents implements RunsPerTenant, ShouldQueue
 
         EventOccurrenceService::between(now(), now()->addDays(DiscordEventService::POST_DAYS_AHEAD))
             ->map(fn (OccurrenceData $occurrence): int => (int) $occurrence->event->getKey())
+            ->merge(DiscordEventService::kept()->pluck('event_id'))
             ->unique()
             ->each(fn (int $eventId): mixed => dispatch(new SyncDiscordEvent($eventId, 'hourly')));
 
@@ -55,8 +56,7 @@ class SyncDiscordEvents implements RunsPerTenant, ShouldQueue
     {
         $grace = EventAttendanceService::CHECK_IN_GRACE_MINUTES;
 
-        DiscordEventPost::query()
-            ->where('starts', '>=', now()->subDays(DiscordEventService::KEEP_DAYS_AFTER))
+        DiscordEventService::kept()
             ->where('starts', '<=', now()->addHours(3))
             ->each(function (DiscordEventPost $post) use ($grace): void {
                 collect([

@@ -6,26 +6,33 @@ namespace Tests\Feature\Tenant\Services;
 
 use App\Jobs\Tenant\RemoveDiscordEventPost;
 use App\Jobs\Tenant\SyncDiscordEvent;
-use App\Jobs\Tenant\SyncDiscordEvents;
 use App\Models\DiscordEventPost;
 use App\Models\Enums\EventRegistrationStatus;
 use App\Models\Enums\ScheduleEndType;
 use App\Models\Enums\ScheduleFrequency;
 use App\Models\Event;
 use App\Models\EventRegistration;
+use App\Models\Image;
 use App\Models\Schedule;
 use App\Models\User;
 use App\Services\DiscordEventService;
 use App\Services\EventCalendarService;
 use App\Services\EventOccurrenceService;
+use DateTimeInterface;
 use Generator;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use JsonException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Tenant\TenantTestCase;
 use Tests\Traits\ConfiguresDiscord;
+
+use function sprintf;
 
 class DiscordEventServiceTest extends TenantTestCase
 {
@@ -46,6 +53,9 @@ class DiscordEventServiceTest extends TenantTestCase
         yield 'discord turned off' => [['event_channel' => 'chan-1', 'discord_enabled' => false]];
     }
 
+    /**
+     * @throws JsonException
+     */
     public function test_an_event_is_posted_with_rsvp_buttons_and_who_is_going(): void
     {
         $this->fakeDiscord();
@@ -55,9 +65,12 @@ class DiscordEventServiceTest extends TenantTestCase
         DiscordEventService::sync($event);
 
         Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
-            && str_ends_with($request->url(), 'channels/chan-1/messages')
+            && Str::endsWith($request->url(), 'channels/chan-1/messages')
             && data_get($request->data(), 'embeds.0.title') === 'Ladder Drill'
-            && str_contains((string) json_encode(data_get($request->data(), 'embeds.0.fields')), 'Jane Doe')
+            && Str::contains(
+                json_encode(data_get($request->data(), 'embeds.0.fields'), JSON_THROW_ON_ERROR),
+                'Jane Doe',
+            )
             && data_get($request->data(), 'components.0.components.*.label') === ['Going', 'Maybe', "Can't Go"]);
 
         $this->assertDatabaseHas('discord_event_posts', ['event_id' => $event->getKey(), 'message_id' => 'message-1']);
@@ -164,7 +177,7 @@ class DiscordEventServiceTest extends TenantTestCase
         DiscordEventService::sync($this->event(['location' => null]));
 
         Http::assertSentCount(1);
-        Http::assertSent(fn (Request $request): bool => str_ends_with(
+        Http::assertSent(fn (Request $request): bool => Str::endsWith(
             $request->url(),
             'guilds/guild-1/scheduled-events',
         )
@@ -204,18 +217,116 @@ class DiscordEventServiceTest extends TenantTestCase
         );
     }
 
-    public function test_the_hourly_job_refreshes_a_post_when_check_in_opens(): void
+    public function test_a_repeating_event_made_one_time_keeps_a_single_post(): void
     {
-        $event = $this->event(['starts' => now()->addMinutes(90), 'ends' => now()->addHours(3)]);
-        DiscordEventPost::factory()->create(
-            ['event_id' => $event->getKey(), 'starts' => $event->starts, 'ends' => $event->ends],
+        $this->fakeDiscord();
+        $event = $this->weeklyEvent();
+        DiscordEventService::sync($event);
+        $this->travelTo(Date::parse('2026-06-20 12:00:00'));
+        DiscordEventService::sync($event->fresh());
+        $this->assertDatabaseCount('discord_event_posts', 2);
+
+        $event->updateQuietly(['repeats' => false]);
+        DiscordEventService::sync($event->fresh());
+        DiscordEventService::sync($event->fresh());
+
+        $this->assertTrue(DiscordEventPost::query()->sole()->starts->equalTo($event->starts));
+        $this->assertCount(1, $this->sent('DELETE', 'channels/chan-1/messages/message-1'));
+    }
+
+    public function test_choosing_another_channel_moves_the_post(): void
+    {
+        $this->fakeDiscord();
+        $event = $this->event();
+        DiscordEventService::sync($event);
+
+        $this->connectDiscord(['event_channel' => 'chan-2']);
+        DiscordEventService::sync($event->fresh());
+
+        $this->assertCount(1, $this->sent('DELETE', 'channels/chan-1/messages/message-1'));
+        $this->assertCount(1, $this->sent('POST', 'channels/chan-2/messages'));
+        $this->assertSame('chan-2', DiscordEventPost::query()->sole()->channel_id);
+    }
+
+    public function test_the_link_works_without_a_tenant(): void
+    {
+        $occurrence = EventOccurrenceService::nearest($this->event());
+        tenancy()->tenant = null;
+
+        try {
+            $url = (string) data_get(DiscordEventService::message($occurrence), 'embeds.0.url');
+        } finally {
+            tenancy()->tenant = $this->tenant;
+        }
+
+        $this->assertSame(sprintf('/events/%d', $occurrence->event->getKey()), parse_url($url, PHP_URL_PATH));
+    }
+
+    public function test_a_freshly_signed_image_link_is_not_a_change(): void
+    {
+        $this->fakeDiscord();
+        Storage::fake();
+        Storage::buildTemporaryUrlsUsing(
+            fn (string $path, DateTimeInterface $expires): string => sprintf(
+                'https://files.test/%s?expires=%d',
+                $path,
+                $expires->getTimestamp(),
+            ),
         );
+        $event = $this->event();
+        $image = Image::factory()->createQuietly(['path' => 'patch.png']);
+        $image->model()->associate($event)->saveQuietly();
+        DiscordEventService::sync($event->fresh());
+
+        $this->travel(10)->minutes();
+        DiscordEventService::sync($event->fresh());
+
+        Http::assertSent(fn (Request $request): bool => Str::startsWith(
+            (string) data_get($request->data(), 'embeds.0.thumbnail.url'),
+            'https://files.test/patch.png',
+        ));
+        $this->assertCount(0, $this->sent('PATCH', 'channels/chan-1/messages/message-1'));
+    }
+
+    public function test_turning_server_events_off_removes_the_entry(): void
+    {
+        $this->connectDiscord(['event_channel' => 'chan-1', 'sync_events' => true]);
+        $this->fakeDiscord();
+        $event = $this->event();
+        DiscordEventService::sync($event);
+
+        $this->connectDiscord(['event_channel' => 'chan-1', 'sync_events' => false]);
+        DiscordEventService::sync($event->fresh());
+
+        $this->assertCount(1, $this->sent('DELETE', 'guilds/guild-1/scheduled-events/scheduled-1'));
+        $this->assertNull(DiscordEventPost::query()->sole()->scheduled_event_id);
+    }
+
+    public function test_a_cancelled_date_leaves_the_servers_event_list(): void
+    {
+        $this->connectDiscord(['sync_events' => true]);
+        $this->fakeDiscord();
+        $event = $this->weeklyEvent();
+        DiscordEventService::sync($event);
+
+        EventCalendarService::cancel(EventOccurrenceService::nearest($event), 'Severe weather');
+        DiscordEventService::sync($event);
+
+        $this->assertCount(1, $this->sent('DELETE', 'guilds/guild-1/scheduled-events/scheduled-1'));
+        $this->assertNull(DiscordEventPost::query()->sole()->scheduled_event_id);
+    }
+
+    public function test_saving_a_schedule_queues_a_refresh(): void
+    {
+        $event = $this->weeklyEvent();
         Queue::fake();
 
-        (new SyncDiscordEvents)->work();
+        $event->schedule->update(['interval' => 2]);
 
-        Queue::assertPushed(SyncDiscordEvent::class, fn (SyncDiscordEvent $job): bool => $job->reason === 'opens'
-            && Date::parse($job->delay)->equalTo(Date::parse('2026-06-18 12:30:05')));
+        Queue::assertPushed(
+            SyncDiscordEvent::class,
+            fn (SyncDiscordEvent $job): bool => $job->eventId === $event->getKey(),
+        );
     }
 
     /**
@@ -230,6 +341,17 @@ class DiscordEventServiceTest extends TenantTestCase
         DiscordEventService::queue($this->event());
 
         Queue::assertNotPushed(SyncDiscordEvent::class);
+    }
+
+    /**
+     * Get the requests sent to a Discord path with the given method.
+     *
+     * @return Collection<int, mixed>
+     */
+    protected function sent(string $method, string $path): Collection
+    {
+        return Http::recorded(fn (Request $request): bool => $request->method() === $method
+            && Str::endsWith($request->url(), $path));
     }
 
     protected function fakeDiscord(): void

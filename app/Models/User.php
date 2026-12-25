@@ -444,6 +444,12 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     }
 
     #[Scope]
+    protected function linkedToDiscord(Builder $query, string $discordUserId): Builder
+    {
+        return $query->where('discord_user_id', $discordUserId);
+    }
+
+    #[Scope]
     protected function orderForRoster(Builder $query): void
     {
         /** @var DashboardSettings $settings */

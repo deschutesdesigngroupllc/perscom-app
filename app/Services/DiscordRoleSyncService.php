@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Jobs\Tenant\SyncDiscordMember;
+use App\Models\Enums\DiscordRoleType;
 use App\Models\QualificationRecord;
 use App\Models\User;
 use App\Settings\IntegrationSettings;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -25,6 +25,15 @@ class DiscordRoleSyncService
 
         return filled(data_get($settings, 'discord_server'))
             && (data_get($settings, 'sync_roles') || data_get($settings, 'sync_nicknames'));
+    }
+
+    /**
+     * Determine whether PERSCOM has given out roles in the connected server.
+     */
+    public static function hasManagedRoles(): bool
+    {
+        return filled(data_get(self::settings(), 'discord_server'))
+            && filled(data_get(self::settings(), 'managed_roles'));
     }
 
     /**
@@ -126,25 +135,25 @@ class DiscordRoleSyncService
             'unit:'.$user->unit_id => $user->unit?->name,
         ])
             ->when(
-                self::syncs('position'),
+                self::syncs(DiscordRoleType::POSITION),
                 fn (Collection $roles): Collection => $roles->put(
                     'position:'.$user->position_id,
                     $user->position?->name,
                 ),
             )
             ->when(
-                self::syncs('specialty'),
+                self::syncs(DiscordRoleType::SPECIALTY),
                 fn (Collection $roles): Collection => $roles->put(
                     'specialty:'.$user->specialty_id,
                     $user->specialty?->name,
                 ),
             )
             ->when(
-                self::syncs('status'),
+                self::syncs(DiscordRoleType::STATUS),
                 fn (Collection $roles): Collection => $roles->put('status:'.$user->status_id, $user->status?->name),
             )
             ->when(
-                self::syncs('qualification'),
+                self::syncs(DiscordRoleType::QUALIFICATION),
                 fn (Collection $roles): Collection => $roles->merge(self::qualificationRoles($user)),
             )
             ->filter(fn (?string $name): bool => filled($name));
@@ -157,9 +166,10 @@ class DiscordRoleSyncService
      */
     protected static function qualificationRoles(User $user): Collection
     {
-        return $user->qualification_records()
+        return QualificationRecord::query()
+            ->whereBelongsTo($user)
             ->with('qualification')
-            ->where(fn (Builder $query): Builder => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->current()
             ->get()
             ->mapWithKeys(fn (QualificationRecord $record): array => [
                 'qualification:'.$record->qualification_id => $record->qualification?->name,
@@ -167,9 +177,9 @@ class DiscordRoleSyncService
             ->toBase();
     }
 
-    protected static function syncs(string $type): bool
+    protected static function syncs(DiscordRoleType $type): bool
     {
-        return in_array($type, (array) data_get(self::settings(), 'sync_role_types', []), true);
+        return in_array($type->value, (array) data_get(self::settings(), 'sync_role_types', []), true);
     }
 
     /**

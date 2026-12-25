@@ -18,11 +18,14 @@ use Generator;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Feature\Tenant\TenantTestCase;
 use Tests\Traits\ConfiguresDiscord;
 
 use function in_array;
+use function sprintf;
 
 class DiscordFormServiceTest extends TenantTestCase
 {
@@ -65,14 +68,15 @@ class DiscordFormServiceTest extends TenantTestCase
         $this->assertSame($fits, DiscordFormService::fitsInDiscord($form->fresh()));
     }
 
-    public function test_private_forms_are_offered_only_to_members_who_can_view_them(): void
+    public function test_private_forms_are_offered_only_to_members_who_can_submit_them(): void
     {
         $public = Form::factory()->createQuietly(['is_public' => true]);
         $private = Form::factory()->createQuietly(['is_public' => false]);
         Form::factory()->createQuietly(['is_public' => true]);
         $this->offer($public, $private);
 
-        $member = User::factory()->createQuietly()->syncRoles([])->givePermissionTo('view_form');
+        $member = User::factory()->createQuietly()->syncRoles([])->givePermissionTo('view_submit');
+        $this->actingAs($member);
 
         $this->assertSame([$public->getKey()], DiscordFormService::available(null)->map->getKey()->all());
         $this->assertEqualsCanonicalizing(
@@ -106,10 +110,63 @@ class DiscordFormServiceTest extends TenantTestCase
             Submission::factory()->createQuietly(['form_id' => $form->getKey(), 'reason' => 'Family trip']),
         );
 
-        Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), 'channels/review-1/messages')
+        Http::assertSent(fn (Request $request): bool => Str::endsWith($request->url(), 'channels/review-1/messages')
             && in_array('Family trip', data_get($request->data(), 'embeds.0.fields.*.value'), true)
             && data_get($request->data(), 'components.0.components.*.label')
 === ['Approve', 'Decline', 'Open in PERSCOM']);
+    }
+
+    public function test_long_answers_are_shortened_to_what_discord_accepts(): void
+    {
+        $form = Form::factory()->createQuietly(['name' => 'Application']);
+        $answers = collect(range(1, 8))->mapWithKeys(
+            fn (int $number): array => ['answer_'.$number => Str::repeat('a', 1000)],
+        );
+        $answers->keys()->each(function (string $key) use ($form): void {
+            $form->fields()->attach(
+                Field::factory()->createQuietly(['name' => $key, 'key' => $key, 'type' => FieldType::FIELD_TEXTAREA]),
+            );
+        });
+        $this->offer($form);
+        $submission = Submission::factory()->createQuietly(['form_id' => $form->getKey(), ...$answers->all()]);
+        DiscordFormService::decide($submission, true, User::factory()->createQuietly());
+
+        $embed = data_get(DiscordFormService::reviewMessage($submission), 'embeds.0');
+        $fields = collect($embed['fields']);
+
+        $this->assertLessThanOrEqual(6000, Str::length($embed['title']) + $fields->sum(
+            fn (array $field): int => Str::length($field['name']) + Str::length($field['value']),
+        ));
+        $this->assertSame(Str::repeat('a', 1000), $fields->firstWhere('name', 'answer_1')['value']);
+        $this->assertTrue($fields->contains('name', 'Decision'));
+    }
+
+    public function test_a_review_post_discord_refuses_fails(): void
+    {
+        Http::fake(['discord.com/api/channels/*' => Http::response(status: 400)]);
+        $form = Form::factory()->createQuietly();
+        $this->offer($form);
+
+        $this->expectException(RuntimeException::class);
+
+        DiscordFormService::postForReview(Submission::factory()->createQuietly(['form_id' => $form->getKey()]));
+    }
+
+    public function test_the_review_post_opens_the_submission_without_a_tenant(): void
+    {
+        $submission = Submission::factory()->createQuietly(['user_id' => null]);
+        tenancy()->tenant = null;
+
+        try {
+            $message = DiscordFormService::reviewMessage($submission);
+        } finally {
+            tenancy()->tenant = $this->tenant;
+        }
+
+        $this->assertSame(
+            sprintf('/submissions/%d', $submission->getKey()),
+            parse_url((string) data_get($message, 'components.0.components.0.url'), PHP_URL_PATH),
+        );
     }
 
     public function test_only_the_first_decision_counts(): void
@@ -144,8 +201,8 @@ class DiscordFormServiceTest extends TenantTestCase
 
         DiscordFormService::sendDecision($submission, $approved);
 
-        Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), 'channels/dm-1/messages')
-            && str_contains((string) $request['content'], $approved ? 'was approved' : 'was declined')
+        Http::assertSent(fn (Request $request): bool => Str::endsWith($request->url(), 'channels/dm-1/messages')
+            && Str::contains((string) $request['content'], $approved ? 'was approved' : 'was declined')
             && filled($request['components']) === $linked);
     }
 
@@ -163,15 +220,18 @@ class DiscordFormServiceTest extends TenantTestCase
             'discord_sender_id' => 'newcomer',
         ]), true);
 
-        Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), 'channels/dm-1/messages')
+        Http::assertSent(fn (Request $request): bool => Str::endsWith($request->url(), 'channels/dm-1/messages')
             && $request['components'] === []);
     }
 
     public function test_leaving_a_server_keeps_the_forms_and_forgets_their_channels(): void
     {
-        $settings = DiscordFormService::withoutChannels(['forms' => [['form_id' => 1, 'channel' => 'review-1']]]);
+        $settings = DiscordFormService::withoutServerDetails([
+            'event_channel' => 'chan-1',
+            'forms' => [['form_id' => 1, 'channel' => 'review-1']],
+        ]);
 
-        $this->assertSame([['form_id' => 1, 'channel' => null]], $settings['forms']);
+        $this->assertSame(['forms' => [['form_id' => 1, 'channel' => null]]], $settings);
     }
 
     protected function offer(Form ...$forms): void

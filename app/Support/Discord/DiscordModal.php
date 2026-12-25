@@ -70,6 +70,8 @@ final class DiscordModal
     }
 
     /**
+     * Add a question answered by picking one option.
+     *
      * @param  array<array-key, mixed>  $options  labels keyed by value
      */
     public function select(
@@ -98,6 +100,8 @@ final class DiscordModal
     }
 
     /**
+     * Build the pop-up's payload.
+     *
      * @return array{custom_id: string, title: string, components: array<int, array<string, mixed>>}
      */
     public function toArray(): array
@@ -110,6 +114,8 @@ final class DiscordModal
     }
 
     /**
+     * Add an input under its label and help text.
+     *
      * @param  array<string, mixed>  $component
      */
     private function input(string $label, ?string $help, array $component): self
@@ -117,7 +123,7 @@ final class DiscordModal
         $this->inputs[] = collect([
             'type' => 18,
             'label' => $label,
-            'description' => filled($help) ? Str::limit(strip_tags($help), 97) : null,
+            'description' => filled($help) ? Str::of($help)->stripTags()->limit(97)->value() : null,
             'component' => $component,
         ])->filter()->all();
 

@@ -11,6 +11,7 @@ use App\Jobs\Concerns\RunsForTenant;
 use App\Models\Enums\NotificationInterval;
 use App\Models\Event;
 use App\Services\EventOccurrenceService;
+use App\Support\TenantKey;
 use DateInterval;
 use Illuminate\Bus\Batchable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -22,7 +23,6 @@ use Illuminate\Support\Str;
 use Throwable;
 
 use function in_array;
-use function sprintf;
 
 class SendUpcomingEventNotifications implements RunsPerTenant, ShouldQueue
 {
@@ -39,7 +39,7 @@ class SendUpcomingEventNotifications implements RunsPerTenant, ShouldQueue
     /**
      * Queue the reminders that fall due in the current hour.
      *
-     * Runs hourly. Each reminder is claimed before it is queued, so a repeated run sends nothing twice.
+     * Each reminder is claimed before it is queued, so a repeated run sends nothing twice.
      *
      * @throws Throwable
      */
@@ -72,6 +72,8 @@ class SendUpcomingEventNotifications implements RunsPerTenant, ShouldQueue
     }
 
     /**
+     * Get the events that send reminders.
+     *
      * @return Builder<Event>
      */
     protected static function remindable(): Builder
@@ -85,12 +87,7 @@ class SendUpcomingEventNotifications implements RunsPerTenant, ShouldQueue
     protected static function claim(OccurrenceData $occurrence, NotificationInterval $interval): bool
     {
         return Cache::add(
-            sprintf(
-                'event-reminder:%s:%s:%s',
-                tenant()?->getTenantKey() ?? 'central',
-                $occurrence->key(),
-                $interval->value,
-            ),
+            TenantKey::make('event-reminder', $occurrence->key(), $interval->value),
             true,
             now()->addDays(2),
         );

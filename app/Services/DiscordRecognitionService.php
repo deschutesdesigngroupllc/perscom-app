@@ -13,14 +13,12 @@ use App\Models\QualificationRecord;
 use App\Models\RankRecord;
 use App\Models\Unit;
 use App\Models\User;
-use App\Pipes\ConvertHtmlToMarkdown;
 use App\Settings\IntegrationSettings;
 use App\Settings\OrganizationSettings;
 use App\Support\Brand;
 use App\Support\Discord\DiscordEmbed;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Pipeline;
 use Illuminate\Support\Str;
 
 use function in_array;
@@ -29,7 +27,7 @@ use function sprintf;
 class DiscordRecognitionService
 {
     /**
-     * Queue a post celebrating the record.
+     * Queue a post about the record, new member, or announcement.
      */
     public static function queue(RankRecord|AwardRecord|QualificationRecord|User|Announcement $model): void
     {
@@ -79,6 +77,8 @@ class DiscordRecognitionService
     /**
      * Get the channels that take news about the member's unit.
      *
+     * An announcement is for everyone, so it goes to every channel that takes announcements.
+     *
      * @return Collection<int, string>
      */
     public static function channelsFor(DiscordPostType $type, ?User $member): Collection
@@ -86,7 +86,8 @@ class DiscordRecognitionService
         $unitIds = self::unitIds($member);
 
         return self::routes($type)
-            ->filter(fn (array $route): bool => blank(data_get($route, 'unit_id'))
+            ->filter(fn (array $route): bool => $type === DiscordPostType::ANNOUNCEMENT
+                || blank(data_get($route, 'unit_id'))
                 || in_array((int) data_get($route, 'unit_id'), $unitIds, true))
             ->map(fn (array $route): string => (string) data_get($route, 'channel'))
             ->unique()
@@ -108,6 +109,8 @@ class DiscordRecognitionService
     }
 
     /**
+     * Build the post celebrating the member or sharing the news.
+     *
      * @return array<string, mixed>
      */
     protected static function message(
@@ -151,12 +154,7 @@ class DiscordRecognitionService
 : null,
             )
             ->color($color)
-            ->description(filled($text)
-                ? Str::limit(
-                    (string) Pipeline::send((string) $text)->through([ConvertHtmlToMarkdown::class])->thenReturn(),
-                    1500,
-                )
-                : null)
+            ->description(Str::limit(DiscordEmbed::markdown($text), 1500))
             ->thumbnail($image)
             ->field('Unit', $member?->unit?->name)
             ->footer($organization);
@@ -171,7 +169,7 @@ class DiscordRecognitionService
     }
 
     /**
-     * The member's unit and every unit above it.
+     * Get the ids of the member's unit and every unit above it.
      *
      * @return array<int, int>
      */
@@ -189,6 +187,8 @@ class DiscordRecognitionService
     }
 
     /**
+     * Get the channels set up to take the type of post.
+     *
      * @return Collection<int, array<string, mixed>>
      */
     protected static function routes(DiscordPostType $type): Collection

@@ -6,13 +6,13 @@ namespace App\Jobs\Tenant;
 
 use App\Models\Event;
 use App\Services\DiscordEventService;
+use App\Support\TenantKey;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use JsonException;
-
-use function sprintf;
 
 class SyncDiscordEvent implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
@@ -34,12 +34,13 @@ class SyncDiscordEvent implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
     public function uniqueId(): string
     {
-        return sprintf('%s:%d:%s', tenant()?->getTenantKey() ?? 'central', $this->eventId, $this->reason);
+        return TenantKey::make('discord-event-sync', $this->eventId, $this->reason);
     }
 
     /**
-     * @throws ConnectionException
-     * @throws JsonException
+     * @throws ConnectionException when Discord cannot be reached
+     * @throws JsonException when a message cannot be encoded
+     * @throws LockTimeoutException when another sync of the event runs too long
      */
     public function handle(): void
     {
