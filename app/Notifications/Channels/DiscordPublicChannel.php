@@ -22,6 +22,10 @@ class DiscordPublicChannel
         /** @var IntegrationSettings $settings */
         $settings = resolve(IntegrationSettings::class);
 
+        if (! data_get($settings->discord_settings, 'discord_enabled')) {
+            return null;
+        }
+
         $channel = data_get($settings->discord_settings, 'discord_channel');
 
         if (! $channel || ! method_exists($notification, 'toDiscord')) {

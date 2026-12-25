@@ -9,6 +9,8 @@ use App\Settings\IntegrationSettings;
 trait ConfiguresDiscord
 {
     /**
+     * Connect a Discord server with the given settings.
+     *
      * @param  array<string, mixed>  $settings
      */
     protected function connectDiscord(array $settings = []): void

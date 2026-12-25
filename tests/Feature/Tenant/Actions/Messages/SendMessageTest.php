@@ -10,13 +10,25 @@ use App\Models\Enums\NotificationChannel;
 use App\Models\Message;
 use App\Models\User;
 use App\Notifications\Tenant\NewMessage;
+use Generator;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use NotificationChannels\Discord\Discord;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Tenant\TenantTestCase;
+use Tests\Traits\ConfiguresDiscord;
 
 class SendMessageTest extends TenantTestCase
 {
+    use ConfiguresDiscord;
+
+    public static function discordStates(): Generator
+    {
+        yield 'discord on' => [true, 1];
+        yield 'discord off' => [false, 0];
+    }
+
     public function test_it_sends_the_notification_to_all_users_when_no_recipients_are_set(): void
     {
         Notification::fake();
@@ -65,6 +77,25 @@ class SendMessageTest extends TenantTestCase
         SendMessage::handle($message);
 
         Notification::assertSentTo(User::first(), NewMessage::class);
+    }
+
+    #[DataProvider('discordStates')]
+    public function test_it_posts_to_the_public_discord_channel_only_while_discord_is_on(
+        bool $enabled,
+        int $posts,
+    ): void {
+        $this->connectDiscord(['discord_enabled' => $enabled, 'discord_channel' => 'channel-1']);
+        $this->mock(Discord::class)->shouldReceive('send')->times($posts)->andReturn([]);
+
+        User::factory()->createQuietly();
+
+        $message = Message::factory()->createQuietly([
+            'channels' => [NotificationChannel::DISCORD_PUBLIC],
+            'recipients' => null,
+            'send_at' => null,
+        ]);
+
+        SendMessage::handle($message);
     }
 
     public function test_a_scheduled_message_waits_to_post_to_the_shared_channel(): void

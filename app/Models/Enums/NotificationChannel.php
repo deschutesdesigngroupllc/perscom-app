@@ -101,8 +101,8 @@ enum NotificationChannel: string implements HasDescription, HasLabel
         }
 
         return match ($this) {
-            NotificationChannel::DISCORD_PRIVATE => filled(data_get($settings->discord_settings, 'discord_enabled')),
-            NotificationChannel::DISCORD_PUBLIC => filled(data_get($settings->discord_settings, 'discord_enabled'))
+            NotificationChannel::DISCORD_PRIVATE => (bool) data_get($settings->discord_settings, 'discord_enabled'),
+            NotificationChannel::DISCORD_PUBLIC => (bool) data_get($settings->discord_settings, 'discord_enabled')
                 && filled(data_get($settings->discord_settings, 'discord_server'))
                 && filled(data_get($settings->discord_settings, 'discord_channel')),
             NotificationChannel::SMS => filled(data_get($settings->sms_settings, 'sms_enabled')),
