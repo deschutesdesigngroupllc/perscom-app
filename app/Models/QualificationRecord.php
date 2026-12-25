@@ -153,6 +153,14 @@ class QualificationRecord extends Model implements HasLabel, ShouldGenerateNewsf
     }
 
     #[Scope]
+    protected function current(Builder $query): Builder
+    {
+        return $query->where(
+            fn (Builder $query): Builder => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()),
+        );
+    }
+
+    #[Scope]
     protected function expired(Builder $query): Builder
     {
         return $query->where('expires_at', '<=', now());

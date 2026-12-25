@@ -10,10 +10,10 @@ use App\Jobs\Concerns\RunsForTenant;
 use App\Models\Automation;
 use App\Models\Enums\AutomationTrigger;
 use App\Models\Enums\EventRegistrationStatus;
+use App\Models\QualificationRecord;
 use App\Models\User;
 use Illuminate\Bus\Batchable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -46,8 +46,9 @@ class RunDailyUserReview implements RunsPerTenant, ShouldQueue
             'days_since_last_seen' => $user->last_seen_at ? (int) $user->last_seen_at->diffInDays(now()) : null,
             'events_attended_30d' => static::countRecentRegistrations($user, EventRegistrationStatus::ATTENDED),
             'events_missed_30d' => static::countRecentRegistrations($user, EventRegistrationStatus::NO_SHOW),
-            'qualification_ids' => $user->qualification_records()
-                ->where(fn (Builder $query): Builder => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            'qualification_ids' => QualificationRecord::query()
+                ->whereBelongsTo($user)
+                ->current()
                 ->pluck('qualification_id')
                 ->unique()
                 ->map(fn (mixed $id): int => (int) $id)

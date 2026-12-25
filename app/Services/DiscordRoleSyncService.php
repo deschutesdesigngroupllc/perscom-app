@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Jobs\Tenant\SyncDiscordMember;
+use App\Models\Enums\DiscordRoleType;
+use App\Models\QualificationRecord;
 use App\Models\User;
 use App\Settings\IntegrationSettings;
 use Illuminate\Http\Client\ConnectionException;
@@ -11,6 +14,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
+use function in_array;
 use function sprintf;
 
 class DiscordRoleSyncService
@@ -20,7 +24,26 @@ class DiscordRoleSyncService
         $settings = self::settings();
 
         return filled(data_get($settings, 'discord_server'))
-            && (filled(data_get($settings, 'sync_roles')) || filled(data_get($settings, 'sync_nicknames')));
+            && (data_get($settings, 'sync_roles') || data_get($settings, 'sync_nicknames'));
+    }
+
+    /**
+     * Determine whether PERSCOM has given out roles in the connected server.
+     */
+    public static function hasManagedRoles(): bool
+    {
+        return filled(data_get(self::settings(), 'discord_server'))
+            && filled(data_get(self::settings(), 'managed_roles'));
+    }
+
+    /**
+     * Queue a sync for a linked member when sync is on.
+     */
+    public static function queue(?int $userId): void
+    {
+        if (self::isEnabled() && User::query()->whereKey($userId)->whereNotNull('discord_user_id')->exists()) {
+            dispatch(new SyncDiscordMember((int) $userId));
+        }
     }
 
     /**
@@ -43,13 +66,32 @@ class DiscordRoleSyncService
             return;
         }
 
-        if (filled(data_get($settings, 'sync_roles'))) {
+        if (data_get($settings, 'sync_roles')) {
             self::syncRoles($user, $guildId, (array) data_get($member, 'roles', []));
         }
 
-        if (filled(data_get($settings, 'sync_nicknames'))) {
+        if (data_get($settings, 'sync_nicknames')) {
             DiscordService::setNickname($guildId, (string) $user->discord_user_id, self::nickname($user));
         }
+    }
+
+    /**
+     * Take back every PERSCOM role from an unlinked Discord account.
+     *
+     * @throws ConnectionException
+     */
+    public static function clear(string $discordUserId): void
+    {
+        $guildId = (string) data_get(self::settings(), 'discord_server');
+        $managed = (array) data_get(self::settings(), 'managed_roles', []);
+
+        if (blank($guildId) || blank($managed)) {
+            return;
+        }
+
+        collect((array) data_get(DiscordService::getMember($guildId, $discordUserId), 'roles', []))
+            ->intersect($managed)
+            ->each(fn (string $roleId): bool => DiscordService::removeMemberRole($guildId, $discordUserId, $roleId));
     }
 
     public static function nickname(User $user): string
@@ -66,7 +108,7 @@ class DiscordRoleSyncService
      */
     protected static function syncRoles(User $user, string $guildId, array $currentRoleIds): void
     {
-        $user->loadMissing(['rank', 'unit']);
+        $user->loadMissing(['rank', 'unit', 'position', 'specialty', 'status']);
 
         $desired = self::desiredRoles($user)
             ->map(fn (string $name, string $key): ?string => DiscordRoleSyncService::ensureRole($guildId, $key, $name))
@@ -82,7 +124,7 @@ class DiscordRoleSyncService
     }
 
     /**
-     * Get the role names the member should hold, keyed by rank or unit.
+     * Get the role names the member should hold, keyed by what each stands for.
      *
      * @return Collection<string, string>
      */
@@ -91,7 +133,53 @@ class DiscordRoleSyncService
         return collect([
             'rank:'.$user->rank_id => $user->rank?->name,
             'unit:'.$user->unit_id => $user->unit?->name,
-        ])->filter(fn (?string $name): bool => filled($name));
+        ])
+            ->when(
+                self::syncs(DiscordRoleType::POSITION),
+                fn (Collection $roles): Collection => $roles->put(
+                    'position:'.$user->position_id,
+                    $user->position?->name,
+                ),
+            )
+            ->when(
+                self::syncs(DiscordRoleType::SPECIALTY),
+                fn (Collection $roles): Collection => $roles->put(
+                    'specialty:'.$user->specialty_id,
+                    $user->specialty?->name,
+                ),
+            )
+            ->when(
+                self::syncs(DiscordRoleType::STATUS),
+                fn (Collection $roles): Collection => $roles->put('status:'.$user->status_id, $user->status?->name),
+            )
+            ->when(
+                self::syncs(DiscordRoleType::QUALIFICATION),
+                fn (Collection $roles): Collection => $roles->merge(self::qualificationRoles($user)),
+            )
+            ->filter(fn (?string $name): bool => filled($name));
+    }
+
+    /**
+     * Get a role name for each current qualification.
+     *
+     * @return Collection<string, string>
+     */
+    protected static function qualificationRoles(User $user): Collection
+    {
+        return QualificationRecord::query()
+            ->whereBelongsTo($user)
+            ->with('qualification')
+            ->current()
+            ->get()
+            ->mapWithKeys(fn (QualificationRecord $record): array => [
+                'qualification:'.$record->qualification_id => $record->qualification?->name,
+            ])
+            ->toBase();
+    }
+
+    protected static function syncs(DiscordRoleType $type): bool
+    {
+        return in_array($type->value, (array) data_get(self::settings(), 'sync_role_types', []), true);
     }
 
     /**

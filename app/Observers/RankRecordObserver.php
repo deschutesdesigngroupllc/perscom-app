@@ -9,6 +9,7 @@ use App\Models\Enums\WebhookEvent;
 use App\Models\RankRecord;
 use App\Models\Webhook;
 use App\Notifications\Tenant\NewRankRecord;
+use App\Services\DiscordRecognitionService;
 use App\Services\WebhookService;
 use App\Traits\DispatchesAutomationEvents;
 use Illuminate\Support\Facades\Notification;
@@ -26,6 +27,8 @@ class RankRecordObserver
         }
 
         Notification::send($rank->user, new NewRankRecord($rank));
+
+        DiscordRecognitionService::queue($rank);
 
         Webhook::query()->whereJsonContains('events', [WebhookEvent::RANK_RECORD_CREATED->value])->each(function (Webhook $webhook) use ($rank): void {
             WebhookService::dispatch($webhook, WebhookEvent::RANK_RECORD_CREATED->value, $rank);

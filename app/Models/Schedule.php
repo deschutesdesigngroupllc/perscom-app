@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Models\Enums\ScheduleEndType;
 use App\Models\Enums\ScheduleFrequency;
+use App\Services\DiscordEventService;
 use App\Services\ScheduleService;
 use App\Traits\ClearsApiCache;
 use App\Traits\ClearsResponseCache;
@@ -140,6 +141,12 @@ class Schedule extends MorphPivot
                 'next_occurrence' => ScheduleService::nextOccurrence($schedule),
                 'last_occurrence' => ScheduleService::lastOccurrence($schedule),
             ]);
+        });
+
+        static::saved(function (Schedule $schedule): void {
+            if ($schedule->repeatable instanceof Event) {
+                DiscordEventService::queue($schedule->repeatable);
+            }
         });
     }
 

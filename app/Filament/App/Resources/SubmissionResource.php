@@ -123,6 +123,9 @@ class SubmissionResource extends BaseResource
                                     ->label('Member'),
                                 TextEntry::make('form.name')
                                     ->label('Form'),
+                                TextEntry::make('discord_sender_name')
+                                    ->label('Discord Username')
+                                    ->visible(fn (Submission $record): bool => filled($record->discord_sender_name)),
                             ]),
                         Tab::make('Details')
                             ->icon(Heroicon::OutlinedInformationCircle)

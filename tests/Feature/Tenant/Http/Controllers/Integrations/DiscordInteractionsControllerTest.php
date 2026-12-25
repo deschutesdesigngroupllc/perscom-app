@@ -5,15 +5,21 @@ declare(strict_types=1);
 namespace Tests\Feature\Tenant\Http\Controllers\Integrations;
 
 use App\Models\Enums\EventRegistrationStatus;
+use App\Models\Enums\FieldType;
 use App\Models\Enums\ScheduleEndType;
 use App\Models\Enums\ScheduleFrequency;
 use App\Models\Event;
 use App\Models\EventRegistration;
+use App\Models\Field;
+use App\Models\Form;
 use App\Models\Schedule;
+use App\Models\Status;
+use App\Models\Submission;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\SettingsService;
 use App\Settings\DashboardSettings;
+use App\Settings\IntegrationSettings;
 use BezhanSalleh\FilamentShield\Support\Utils;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Testing\TestResponse;
@@ -218,10 +224,289 @@ class DiscordInteractionsControllerTest extends TenantTestCase
             ->assertJsonPath('data.embeds.0.fields.0.value', sprintf("<t:%d:F>\nNot RSVP’d", Date::parse('2026-06-25 20:00:00')->getTimestamp()));
     }
 
+    public function test_roster_reports_the_whole_size_of_a_large_unit(): void
+    {
+        $this->linkedMember();
+        $unit = Unit::factory()->createQuietly(['name' => 'Station 4']);
+        User::factory()->count(27)->createQuietly(['unit_id' => $unit->getKey()]);
+
+        $response = $this->interact($this->command('roster', [
+            ['name' => 'unit', 'type' => 3, 'value' => (string) $unit->getKey()],
+        ]));
+
+        $this->assertStringContainsString(
+            '27 members · Showing the first 25',
+            (string) $response->json('data.embeds.0.footer.text'),
+        );
+    }
+
+    public function test_the_going_button_records_the_rsvp_and_redraws_the_post(): void
+    {
+        $member = $this->linkedMember();
+        $event = $this->oneTimeEvent();
+
+        $this->interact($this->button(sprintf('rsvp:going:%d|%d', $event->getKey(), $event->starts->getTimestamp())))
+            ->assertJsonPath('type', 7)
+            ->assertJsonPath('data.embeds.0.title', $event->name)
+            ->assertJsonPath('data.components.0.components.0.label', 'Going');
+
+        $this->assertDatabaseHas('events_registrations', [
+            'event_id' => $event->getKey(),
+            'user_id' => $member->getKey(),
+            'status' => EventRegistrationStatus::GOING->value,
+        ]);
+    }
+
+    public function test_the_check_in_button_marks_the_member_as_attended(): void
+    {
+        $member = $this->linkedMember();
+        $event = $this->oneTimeEvent();
+        $this->travelTo($event->starts->copy()->subMinutes(10));
+
+        $this->interact($this->button(sprintf('check-in:%d|%d', $event->getKey(), $event->starts->getTimestamp())))
+            ->assertJsonPath('type', 7);
+
+        $this->assertDatabaseHas('events_registrations', [
+            'event_id' => $event->getKey(),
+            'user_id' => $member->getKey(),
+            'status' => EventRegistrationStatus::ATTENDED->value,
+        ]);
+    }
+
+    public function test_checking_in_to_a_repeating_date_shows_the_member_at_once(): void
+    {
+        $member = $this->linkedMember();
+        $event = $this->repeatingEvent();
+        $starts = Date::parse('2026-06-25 20:00:00');
+        $this->travelTo($starts->copy()->subMinutes(10));
+
+        $response = $this->interact(
+            $this->button(sprintf('check-in:%d|%d', $event->getKey(), $starts->getTimestamp())),
+        )->assertJsonPath('type', 7);
+
+        $this->assertSame(
+            $member->display_name,
+            collect($response->json('data.embeds.0.fields'))->firstWhere('name', 'Checked In (1)')['value'] ?? null,
+        );
+    }
+
+    public function test_checking_in_early_is_refused(): void
+    {
+        $this->linkedMember();
+        $event = $this->oneTimeEvent();
+
+        $this->interact($this->button(sprintf('check-in:%d|%d', $event->getKey(), $event->starts->getTimestamp())))
+            ->assertJsonPath('type', 4)
+            ->assertJsonPath('data.flags', 64);
+
+        $this->assertDatabaseEmpty('events_registrations');
+    }
+
+    public function test_event_buttons_need_a_linked_account(): void
+    {
+        $event = $this->oneTimeEvent();
+
+        $this->interact(
+            $this->button(sprintf('rsvp:going:%d|%d', $event->getKey(), $event->starts->getTimestamp()), 'stranger'),
+        )
+            ->assertJsonPath('type', 4)
+            ->assertJsonPath('data.flags', 64);
+
+        $this->assertDatabaseEmpty('events_registrations');
+    }
+
+    public function test_event_buttons_respect_permissions(): void
+    {
+        User::factory()->withoutRoles()->createQuietly(['approved' => true, 'discord_user_id' => 'discord-guest']);
+        $event = $this->oneTimeEvent();
+
+        $this->interact(
+            $this->button(
+                sprintf('rsvp:going:%d|%d', $event->getKey(), $event->starts->getTimestamp()),
+                'discord-guest',
+            ),
+        )
+            ->assertJsonPath('data.content', 'You do not have permission to do that in PERSCOM.');
+
+        $this->assertDatabaseEmpty('events_registrations');
+    }
+
+    public function test_a_public_form_opens_for_someone_without_an_account(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+
+        $this->interact($this->button(sprintf('form:open:%d', $form->getKey()), 'stranger'))
+            ->assertJsonPath('type', 9)
+            ->assertJsonPath('data.custom_id', sprintf('form:%d', $form->getKey()))
+            ->assertJsonPath('data.components.0.type', 18)
+            ->assertJsonPath('data.components.0.component.required', true);
+    }
+
+    public function test_a_private_form_needs_a_linked_account(): void
+    {
+        $form = $this->offeredForm(['is_public' => false]);
+
+        $this->interact($this->button(sprintf('form:open:%d', $form->getKey()), 'stranger'))->assertJsonPath('type', 4);
+        $this->interact($this->modalSubmit($form, 'Hello', 'stranger'))->assertJsonPath('type', 4);
+
+        $this->assertDatabaseEmpty('submissions');
+    }
+
+    public function test_a_completed_form_becomes_a_submission(): void
+    {
+        $form = $this->offeredForm(['is_public' => true, 'success_message' => 'Talk soon.']);
+
+        $this->interact($this->modalSubmit($form, 'I like ladders', 'stranger'))
+            ->assertJsonPath('data.content', 'Talk soon.');
+
+        $submission = Submission::query()->sole();
+        $this->assertSame('I like ladders', $submission->getAttribute('reason'));
+        $this->assertSame('stranger', $submission->discord_sender_id);
+        $this->assertNull($submission->user_id);
+    }
+
+    public function test_a_question_about_discord_names_keeps_its_answer(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+        $form->fields()->first()->update(['key' => 'discord_username']);
+
+        $this->interact($this->modalSubmit($form, 'ladder.fan', 'stranger'));
+
+        $submission = Submission::query()->sole();
+        $this->assertSame('ladder.fan', $submission->getAttribute('discord_username'));
+        $this->assertSame('stranger', $submission->discord_sender_name);
+    }
+
+    public function test_answers_that_break_the_forms_rules_are_refused(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+
+        $this->interact($this->modalSubmit($form, '', 'stranger'))
+            ->assertJsonPath('data.components.0.components.0.label', 'Try Again');
+
+        $this->assertDatabaseEmpty('submissions');
+    }
+
+    public function test_a_member_with_the_default_role_can_open_a_private_form(): void
+    {
+        $form = $this->offeredForm(['is_public' => false]);
+        User::factory()->createQuietly(['approved' => true, 'discord_user_id' => 'discord-recruit']);
+
+        $this->interact($this->button(sprintf('form:open:%d', $form->getKey()), 'discord-recruit'))
+            ->assertJsonPath('type', 9);
+    }
+
+    public function test_a_member_without_access_is_refused_a_private_form(): void
+    {
+        $form = $this->offeredForm(['is_public' => false]);
+        User::factory()->withoutRoles()->createQuietly(['approved' => true, 'discord_user_id' => 'discord-guest']);
+        $refusal = 'You do not have permission to do that in PERSCOM.';
+
+        $this->interact($this->button(sprintf('form:open:%d', $form->getKey()), 'discord-guest'))
+            ->assertJsonPath('data.content', $refusal);
+        $this->interact($this->modalSubmit($form, 'Hello', 'discord-guest'))
+            ->assertJsonPath('data.content', $refusal);
+
+        $this->assertDatabaseEmpty('submissions');
+    }
+
+    public function test_the_form_command_says_when_there_are_no_forms(): void
+    {
+        $this->offeredForm(['is_public' => false]);
+
+        $this->interact($this->command('form', invoker: 'stranger'))->assertJsonPath(
+            'data.content',
+            'There are no forms open to everyone right now. Members can use /link to see theirs.',
+        );
+    }
+
+    public function test_the_form_command_introduces_the_only_form(): void
+    {
+        $this->offeredForm(['is_public' => true, 'name' => 'Application']);
+
+        $this->interact($this->command('form', invoker: 'stranger'))
+            ->assertJsonPath('data.embeds.0.title', 'Application')
+            ->assertJsonPath('data.components.0.components.*.label', ['Fill Out Here', 'Fill Out on the Web']);
+    }
+
+    public function test_the_form_command_offers_a_choice_of_several_forms(): void
+    {
+        $this->offeredForm(['is_public' => true, 'name' => 'Application']);
+        $this->offeredForm(['is_public' => true, 'name' => 'Leave Request']);
+
+        $this->interact($this->command('form', invoker: 'stranger'))
+            ->assertJsonPath('data.content', 'Which form would you like to fill out?')
+            ->assertJsonPath('data.components.0.components.*.label', ['Application', 'Leave Request']);
+    }
+
+    public function test_the_form_command_introduces_the_chosen_form(): void
+    {
+        $this->offeredForm(['is_public' => true, 'name' => 'Application']);
+        $chosen = $this->offeredForm(['is_public' => true, 'name' => 'Leave Request']);
+
+        $this->interact($this->command('form', [
+            ['name' => 'name', 'type' => 3, 'value' => (string) $chosen->getKey()],
+        ], invoker: 'stranger'))->assertJsonPath('data.embeds.0.title', 'Leave Request');
+    }
+
+    public function test_a_form_discord_cannot_show_only_links_to_the_web(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+        $form->fields()->attach(
+            Field::factory()->createQuietly(['type' => FieldType::FIELD_FILE, 'hidden' => false]),
+        );
+
+        $this->interact($this->command('form', invoker: 'stranger'))
+            ->assertJsonPath('data.components.0.components.*.label', ['Fill Out on the Web']);
+    }
+
+    public function test_form_autocomplete_suggests_public_forms_to_unlinked_users(): void
+    {
+        $public = $this->offeredForm(['is_public' => true, 'name' => 'Application']);
+        $this->offeredForm(['is_public' => false, 'name' => 'Leave Request']);
+
+        $this->autocomplete('form', 'name', 'stranger')->assertJsonPath(
+            'data.choices',
+            [['name' => 'Application', 'value' => (string) $public->getKey()]],
+        );
+    }
+
+    public function test_link_tells_a_linked_member_which_account_it_is(): void
+    {
+        User::factory()->createQuietly(
+            ['name' => 'Jabari Willms', 'approved' => true, 'discord_user_id' => 'discord-recruit'],
+        );
+
+        $this->interact($this->command('link', invoker: 'discord-recruit'))
+            ->assertJsonPath('data.content', 'Your Discord account is linked to **Jabari Willms**.');
+    }
+
+    public function test_link_shows_an_unlinked_user_where_to_connect(): void
+    {
+        $this->interact($this->command('link', invoker: 'stranger'))
+            ->assertJsonPath('data.flags', 64)
+            ->assertJsonPath('data.components.0.components.0.label', 'Open Your Profile');
+    }
+
+    public function test_only_a_reviewer_can_decide_a_submission(): void
+    {
+        $form = $this->offeredForm(['is_public' => true]);
+        $submission = Submission::factory()->createQuietly(['form_id' => $form->getKey()]);
+        User::factory()->withoutRoles()->createQuietly(['approved' => true, 'discord_user_id' => 'discord-guest']);
+        $this->linkedMember();
+        $approve = sprintf('submission:approve:%d', $submission->getKey());
+
+        $this->interact($this->button($approve, 'discord-guest'))->assertJsonPath('type', 4);
+        $this->assertSame(0, $submission->statuses()->count());
+
+        $this->interact($this->button($approve))->assertJsonPath('type', 7);
+        $this->assertSame(1, $submission->statuses()->count());
+    }
+
     public function test_commands_require_a_linked_account(): void
     {
         $this->interact($this->command('events', invoker: 'stranger'))
-            ->assertJsonPath('data.content', 'Link your Discord account from your PERSCOM profile to use this command.');
+            ->assertJsonPath('data.content', 'Link your Discord account from your PERSCOM profile to do that.');
     }
 
     public function test_commands_respect_permissions(): void
@@ -298,6 +583,85 @@ class DiscordInteractionsControllerTest extends TenantTestCase
             'member' => ['user' => ['id' => $invoker]],
             'data' => ['name' => $command, 'options' => [['name' => $option, 'type' => 3, 'value' => '', 'focused' => true]]],
         ])->assertJsonPath('type', 8);
+    }
+
+    /**
+     * Create a form with one question and offer it in Discord.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    protected function offeredForm(array $attributes): Form
+    {
+        $form = Form::factory()->createQuietly($attributes);
+        $form->fields()->attach(Field::factory()->createQuietly([
+            'name' => 'Reason',
+            'key' => 'reason',
+            'type' => FieldType::FIELD_TEXT,
+            'required' => true,
+            'hidden' => false,
+        ]));
+
+        $settings = resolve(IntegrationSettings::class);
+        $settings->discord_settings = [
+            ...$settings->discord_settings ?? [],
+            'discord_enabled' => true,
+            'forms' => [
+                ...(array) data_get($settings->discord_settings, 'forms'),
+                ['form_id' => $form->getKey(), 'approved_status' => Status::factory()->createQuietly()->getKey()],
+            ],
+        ];
+        $settings->save();
+
+        return $form;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function modalSubmit(Form $form, string $answer, string $invoker): array
+    {
+        return [
+            'type' => 5,
+            'guild_id' => 'guild-1',
+            'member' => ['user' => ['id' => $invoker, 'username' => $invoker]],
+            'data' => [
+                'custom_id' => sprintf('form:%d', $form->getKey()),
+                'components' => [[
+                    'type' => 18,
+                    'component' => [
+                        'type' => 4,
+                        'custom_id' => sprintf('field:%d', $form->fields()->first()->getKey()),
+                        'value' => $answer,
+                    ],
+                ]],
+            ],
+        ];
+    }
+
+    protected function oneTimeEvent(): Event
+    {
+        $starts = now()->addDays(3)->startOfHour();
+
+        return Event::factory()->createQuietly([
+            'all_day' => false,
+            'starts' => $starts,
+            'ends' => $starts->copy()->addHours(2),
+            'registration_enabled' => true,
+            'registration_deadline' => null,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function button(string $customId, string $invoker = 'discord-admin'): array
+    {
+        return [
+            'type' => 3,
+            'guild_id' => 'guild-1',
+            'member' => ['user' => ['id' => $invoker]],
+            'data' => ['custom_id' => $customId, 'component_type' => 2],
+        ];
     }
 
     protected function repeatingEvent(): Event

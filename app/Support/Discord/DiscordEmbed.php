@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Support\Discord;
 
+use App\Pipes\ConvertHtmlToMarkdown;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Pipeline;
 use Illuminate\Support\Str;
 
 use function count;
@@ -13,6 +15,11 @@ use function is_string;
 
 final class DiscordEmbed
 {
+    /**
+     * The longest Discord allows all of an embed's text to be together.
+     */
+    public const int TOTAL_LIMIT = 6000;
+
     public const int TITLE_LIMIT = 256;
 
     public const int DESCRIPTION_LIMIT = 4096;
@@ -83,6 +90,16 @@ final class DiscordEmbed
             fn (array $matches): string => rawurlencode($matches[0]),
             $url,
         );
+    }
+
+    /**
+     * Convert an organization's HTML into the markdown Discord shows.
+     */
+    public static function markdown(?string $html): string
+    {
+        return filled($html)
+            ? (string) Pipeline::send($html)->through([ConvertHtmlToMarkdown::class])->thenReturn()
+            : '';
     }
 
     /**
@@ -195,11 +212,13 @@ final class DiscordEmbed
     }
 
     /**
+     * Build the embed's payload, kept within Discord's limits.
+     *
      * @return array<string, mixed>
      */
     public function toArray(): array
     {
-        return collect([
+        $embed = collect([
             'title' => filled($this->title) ? Str::limit($this->title, self::TITLE_LIMIT - 3) : null,
             'description' => filled($this->description) ? Str::limit($this->description, self::DESCRIPTION_LIMIT - 3) : null,
             'url' => $this->url,
@@ -209,7 +228,42 @@ final class DiscordEmbed
             'image' => filled($this->image) ? ['url' => $this->image] : null,
             'author' => $this->author,
             'footer' => $this->footer,
-            'fields' => $this->fields,
-        ])->filter(filled(...))->all();
+        ]);
+
+        $used = collect(['title', 'description', 'author.name', 'footer.text'])
+            ->sum(fn (string $key): int => Str::length((string) data_get($embed, $key)));
+
+        return $embed
+            ->put('fields', $this->fieldsWithin(self::TOTAL_LIMIT - $used))
+            ->filter(filled(...))
+            ->all();
+    }
+
+    /**
+     * Shorten or drop the later fields that do not fit in the given length.
+     *
+     * @return array<int, array{name: string, value: string, inline: bool}>
+     */
+    private function fieldsWithin(int $length): array
+    {
+        return collect($this->fields)
+            ->map(function (array $field) use (&$length): ?array {
+                $room = $length - Str::length($field['name']);
+
+                if ($room <= 3) {
+                    return null;
+                }
+
+                $value = Str::length($field['value']) > $room
+                    ? Str::substr($field['value'], 0, $room - 3).'...'
+                    : $field['value'];
+
+                $length = $room - Str::length($value);
+
+                return [...$field, 'value' => $value];
+            })
+            ->filter()
+            ->values()
+            ->all();
     }
 }

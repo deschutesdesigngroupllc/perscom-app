@@ -8,6 +8,7 @@ use App\Models\Enums\NotificationInterval;
 use App\Models\Event;
 use App\Models\User;
 use App\Services\UserSettingsService;
+use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
@@ -28,15 +29,21 @@ class UpcomingEvent extends Mailable implements ShouldQueue
 
     protected string $time;
 
-    public function __construct(protected Event $event, protected NotificationInterval $interval, protected User $user)
-    {
+    public function __construct(
+        protected Event $event,
+        protected NotificationInterval $interval,
+        protected User $user,
+        protected ?CarbonInterface $starts = null,
+    ) {
+        $this->starts ??= $this->event->starts;
+
         $timezone = UserSettingsService::get(
             key: 'timezone',
             default: config('app.timezone'),
             user: $this->user
         );
 
-        $start = $this->event->starts->setTimezone($timezone)->shiftTimezone('UTC');
+        $start = $this->starts->copy()->setTimezone($timezone)->shiftTimezone('UTC');
 
         $this->date = $start->toFormattedDayDateString();
         $this->time = $start->format('g:i A');
@@ -64,7 +71,7 @@ class UpcomingEvent extends Mailable implements ShouldQueue
             with: [
                 'name' => $this->event->name,
                 'start' => sprintf('%s at %s', $this->date, $this->time),
-                'time' => $this->event->starts->toDateTimeString(),
+                'time' => $this->starts->toDateTimeString(),
                 'url' => $this->event->url,
             ]
         );

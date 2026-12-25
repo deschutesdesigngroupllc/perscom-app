@@ -6,18 +6,23 @@ namespace App\Jobs\Tenant;
 
 use App\Actions\Events\SendUpcomingEventNotification;
 use App\Contracts\RunsPerTenant;
+use App\Data\Events\OccurrenceData;
 use App\Jobs\Concerns\RunsForTenant;
 use App\Models\Enums\NotificationInterval;
 use App\Models\Event;
+use App\Services\EventOccurrenceService;
+use App\Support\TenantKey;
 use DateInterval;
-use Exception;
 use Illuminate\Bus\Batchable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Throwable;
+
+use function in_array;
 
 class SendUpcomingEventNotifications implements RunsPerTenant, ShouldQueue
 {
@@ -32,42 +37,59 @@ class SendUpcomingEventNotifications implements RunsPerTenant, ShouldQueue
     }
 
     /**
-     * Send notifications for repeating events due within the next 24 hours.
+     * Queue the reminders that fall due in the current hour.
      *
-     * @throws Exception
+     * Each reminder is claimed before it is queued, so a repeated run sends nothing twice.
+     *
      * @throws Throwable
      */
     public function work(): void
     {
-        // Find all events where they are repeating
-        Event::query()->with('schedule')->where('repeats', true)->chunk(100, function (Collection $events): void {
-            $events
-                // Filter events that we can't send notifications for
-                ->filter(fn (Event $event): bool => SendUpcomingEventNotification::canSendNotification($event))
+        $from = now()->startOfHour();
+        $to = now()->endOfHour();
 
-                // Group by the intervals, so we can iterate over one interval at a time
-                ->groupBy('notifications_interval')
+        collect(NotificationInterval::cases())->each(function (NotificationInterval $interval) use ($from, $to): void {
+            $length = new DateInterval(Str::upper($interval->value));
 
-                // Iterate over the collection of events for each interval
-                ->each(fn (Collection $events, string $interval): Collection => $events
-                    // Iterate over all the events for a given interval
-                    ->each(function (Event $event) use ($interval): void {
-                        $start = $event->schedule->next_occurrence ?? $event->starts ?? null;
+            EventOccurrenceService::between($from->copy()->add($length), $to->copy()->add($length), self::remindable())
+                ->filter(fn (OccurrenceData $occurrence): bool => in_array(
+                    $interval->value,
+                    (array) $occurrence->event->notifications_interval,
+                    true,
+                ))
+                ->each(function (OccurrenceData $occurrence) use ($interval, $length, $from, $to): void {
+                    $sendAt = $occurrence->starts->copy()->subtract($length);
 
-                        if (blank($start)) {
-                            return;
-                        }
+                    if (! $sendAt->isBetween($from, $to)
+                        || ! SendUpcomingEventNotification::canSendNotification($occurrence->event, $occurrence)
+                        || ! self::claim($occurrence, $interval)) {
+                        return;
+                    }
 
-                        // Subtract the interval to determine when the notification should be sent so that it
-                        // hits the users at the correct interval time
-                        $sendAt = $start->copy()->subtract(new DateInterval(Str::upper($interval)));
-
-                        // If the time to send the notification is within the next 24 hours, sent it. We check
-                        // 24 hours because the schedule that runs this job only happens once a day.
-                        if ($sendAt->isBetween(now(), now()->addHours(24))) {
-                            SendUpcomingEventNotification::handle($event, NotificationInterval::from($interval), $sendAt);
-                        }
-                    }));
+                    SendUpcomingEventNotification::handle($occurrence->event, $interval, $sendAt, $occurrence);
+                });
         });
+    }
+
+    /**
+     * Get the events that send reminders.
+     *
+     * @return Builder<Event>
+     */
+    protected static function remindable(): Builder
+    {
+        return Event::query()->where('notifications_enabled', true);
+    }
+
+    /**
+     * Claim the reminder, returning false when it was already queued.
+     */
+    protected static function claim(OccurrenceData $occurrence, NotificationInterval $interval): bool
+    {
+        return Cache::add(
+            TenantKey::make('event-reminder', $occurrence->key(), $interval->value),
+            true,
+            now()->addDays(2),
+        );
     }
 }

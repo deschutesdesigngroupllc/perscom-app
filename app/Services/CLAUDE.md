@@ -171,26 +171,87 @@ in a `finally` block.
   `allowed_mentions` to parse nothing so a reply never pings anyone.
 - Autocomplete resolves the invoker and applies the same checks as the commands: unit suggestions
   need roster access, event suggestions need `view` on `Event` and on each event, and a Discord
-  user with no linked member gets none. The `/rsvp` choice value is `OccurrenceData::key()`
-  (`{eventId}|{timestamp}`); without a timestamp the RSVP applies to the occurrence in progress or
-  the next one.
+  user with no linked member gets no unit or event suggestions. `/form` suggests the forms the
+  person may fill out, so an unlinked user sees the public ones. The `/rsvp` choice value is
+  `OccurrenceData::key()` (`{eventId}|{timestamp}`); without a timestamp the RSVP applies to the
+  occurrence in progress or the next one.
+- Button and pop-up `custom_id` values start with the handler: `rsvp:{status}:{key}`,
+  `check-in:{key}`, `form:{show|open}:{id}`, `submission:{approve|decline}:{id}`, and `form:{id}`
+  for a submitted pop-up. A button press gets the same permission checks as a command.
+- URLs in replies go through `App\Support\TenantUrl`, because interactions arrive on the auth
+  domain.
 
 To add or change a command, edit `commands()` and the `command()` match, then run
 `php artisan perscom:discord-register-commands`; Discord does not see changes until the commands
 are registered again. Tests are in
 `tests/Feature/Tenant/Http/Controllers/Integrations/DiscordInteractionsControllerTest.php`.
 
+## Discord Event Posts
+
+`DiscordEventService` keeps one post per event date in `discord_settings.event_channel` and, with
+`sync_events` on, one entry in the server's own Events list. `discord_event_posts` records the
+Discord ids and a hash of what was last sent, so an unchanged post is never sent again. The hash
+counts an image by its path, because S3 signs its link anew each time.
+
+- `sync()` posts dates starting within `POST_DAYS_AHEAD`, moves the post of a rescheduled one-time
+  event, removes the post of a repeating date that no longer exists, and strips the buttons from a
+  cancelled one. It runs under a cache lock per event.
+- `sync()` also moves messages to a newly chosen events channel, and removes the entries in the
+  server's Events list once `sync_events` is off.
+- `forgetServer()` deletes the posts when the organization changes or disconnects its server, so
+  dates are posted again in the next one.
+- `queue()` is called by `EventObserver`, `EventRegistrationObserver`, `EventCalendarService`, and
+  `Schedule` when it is saved. `Tenant/SyncDiscordEvents` runs hourly through
+  `perscom:discord-sync-events` to post new dates, refresh the events that have a recent post, and
+  time refreshes for when check-in opens and closes.
+- Entries in the Events list need the Create Events permission in `DiscordService::BOT_PERMISSIONS`.
+
+Covered by `tests/Feature/Tenant/Services/DiscordEventServiceTest.php`.
+
+## Discord Forms
+
+`DiscordFormService` lets people fill out the forms listed in `discord_settings.forms` with `/form`.
+Each entry holds a `form_id` and its own `channel`, `approved_status`, `declined_status`, and
+`invite` flag.
+
+- A public form is open to anyone in the server; any other form needs a linked member who can
+  access the `Submit` page, as on the web. The check runs again when the pop-up is submitted.
+- A form opens inside Discord when `fitsInDiscord()` says Discord can show every question.
+  Otherwise the reply only links to the form on the web.
+- `SubmissionObserver` posts every submission to the form's review channel, whichever way it was
+  sent. Deciding in Discord needs `update` on the submission, and only the first decision counts.
+- `ChangeSubmissionStatusAction` goes through `changeStatus()`, so approving or declining in PERSCOM
+  sends the same direct message and redraws the review post. The post's id is cached for a year;
+  without it the post keeps its buttons, and pressing one says the decision was already made.
+- `App\Support\Discord\DiscordModal` builds pop-ups and reads their answers. It knows nothing about
+  forms, so any feature can use it.
+
+Covered by `tests/Feature/Tenant/Services/DiscordFormServiceTest.php`.
+
+## Discord Recognition and News
+
+`DiscordRecognitionService` posts promotions, awards, qualifications, new members, and announcements
+to the channels in `discord_settings.channel_routes`. A route with a unit takes news about members
+of that unit and the units beneath it; one without takes everyone's. Announcements ignore the unit.
+Demotions, lateral moves, and records created more than a day ago are never posted.
+
+Covered by `tests/Feature/Tenant/Services/DiscordRecognitionServiceTest.php`.
+
 ## Discord Role and Nickname Sync
 
 `DiscordRoleSyncService` mirrors a member's rank and unit as Discord roles and sets their nickname
 to rank abbreviation plus name, depending on the `sync_roles` and `sync_nicknames` toggles in
-`discord_settings`.
+`discord_settings`. `sync_role_types` holds `DiscordRoleType` values that add roles for position,
+specialty, status, and current qualifications.
 
 - `UserObserver` dispatches `app/Jobs/Tenant/SyncDiscordMember.php` (after commit) when a linked
-  member's `rank_id`, `unit_id`, `name`, or `discord_user_id` changes, and `ConnectedServices`
-  queues one job per linked member when either toggle is first turned on.
-- PERSCOM creates one role per rank and per unit and records it in `discord_settings.managed_roles`
-  keyed `rank:{id}` or `unit:{id}`. Only roles in that map are ever removed from a member, so roles
+  member's rank, unit, position, specialty, status, name, or `discord_user_id` changes, and
+  `ConnectedServices` queues one job per linked member when a toggle is first turned on or the role
+  types change. `QualificationRecordObserver` and `ProcessExpiringRecords` cover qualifications.
+- Unlinking an account or deleting a member dispatches `Tenant/RemoveDiscordRoles`, even with sync
+  off, as long as `managed_roles` is not empty.
+- PERSCOM creates one role per record and stores it in `discord_settings.managed_roles` keyed
+  `{type}:{id}`, such as `rank:4`. Only roles in that map are ever removed from a member, so roles
   the server set up by hand are untouched.
 - `ensureRole()` recreates a managed role deleted in Discord, under a cache lock per server and key
   so concurrent jobs do not create duplicates. It reuses an existing role by ID and never renames

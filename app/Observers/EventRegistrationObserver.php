@@ -9,6 +9,7 @@ use App\Models\Enums\EventRegistrationStatus;
 use App\Models\Enums\WebhookEvent;
 use App\Models\EventRegistration;
 use App\Models\Webhook;
+use App\Services\DiscordEventService;
 use App\Services\EventAttendanceService;
 use App\Services\WebhookService;
 use App\Traits\DispatchesAutomationEvents;
@@ -19,6 +20,8 @@ class EventRegistrationObserver
 
     public function created(EventRegistration $registration): void
     {
+        DiscordEventService::queue($registration->event);
+
         $this->dispatchWebhook(WebhookEvent::EVENT_REGISTRATION_CREATED, $registration);
 
         $this->handleAttendance($registration, created: true);
@@ -34,11 +37,15 @@ class EventRegistrationObserver
             return;
         }
 
+        DiscordEventService::queue($registration->event);
+
         $this->handleAttendance($registration, created: false);
     }
 
     public function deleted(EventRegistration $registration): void
     {
+        DiscordEventService::queue($registration->event);
+
         $this->dispatchWebhook(WebhookEvent::EVENT_REGISTRATION_DELETED, $registration);
     }
 

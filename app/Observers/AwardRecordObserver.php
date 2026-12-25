@@ -9,6 +9,7 @@ use App\Models\Enums\AutomationTrigger;
 use App\Models\Enums\WebhookEvent;
 use App\Models\Webhook;
 use App\Notifications\Tenant\NewAwardRecord;
+use App\Services\DiscordRecognitionService;
 use App\Services\WebhookService;
 use App\Traits\DispatchesAutomationEvents;
 use Illuminate\Support\Facades\Notification;
@@ -20,6 +21,8 @@ class AwardRecordObserver
     public function created(AwardRecord $award): void
     {
         Notification::send($award->user, new NewAwardRecord($award));
+
+        DiscordRecognitionService::queue($award);
 
         Webhook::query()->whereJsonContains('events', [WebhookEvent::AWARD_RECORD_CREATED->value])->each(function (Webhook $webhook) use ($award): void {
             WebhookService::dispatch($webhook, WebhookEvent::AWARD_RECORD_CREATED->value, $award);

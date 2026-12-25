@@ -10,6 +10,8 @@ use App\Models\Qualification;
 use App\Models\QualificationRecord;
 use App\Models\Webhook;
 use App\Notifications\Tenant\NewQualificationRecord;
+use App\Services\DiscordRecognitionService;
+use App\Services\DiscordRoleSyncService;
 use App\Services\WebhookService;
 use App\Traits\DispatchesAutomationEvents;
 use Illuminate\Support\Facades\Notification;
@@ -35,6 +37,9 @@ class QualificationRecordObserver
     {
         Notification::send($qualification->user, new NewQualificationRecord($qualification));
 
+        DiscordRecognitionService::queue($qualification);
+        DiscordRoleSyncService::queue($qualification->user_id);
+
         Webhook::query()->whereJsonContains('events', [WebhookEvent::QUALIFICATION_RECORD_CREATED->value])->each(function (Webhook $webhook) use ($qualification): void {
             WebhookService::dispatch($webhook, WebhookEvent::QUALIFICATION_RECORD_CREATED->value, $qualification);
         });
@@ -44,6 +49,8 @@ class QualificationRecordObserver
 
     public function updated(QualificationRecord $qualification): void
     {
+        DiscordRoleSyncService::queue($qualification->user_id);
+
         Webhook::query()->whereJsonContains('events', [WebhookEvent::QUALIFICATION_RECORD_UPDATED->value])->each(function (Webhook $webhook) use ($qualification): void {
             WebhookService::dispatch($webhook, WebhookEvent::QUALIFICATION_RECORD_UPDATED->value, $qualification);
         });
@@ -53,6 +60,8 @@ class QualificationRecordObserver
 
     public function deleted(QualificationRecord $qualification): void
     {
+        DiscordRoleSyncService::queue($qualification->user_id);
+
         Webhook::query()->whereJsonContains('events', [WebhookEvent::QUALIFICATION_RECORD_DELETED->value])->each(function (Webhook $webhook) use ($qualification): void {
             WebhookService::dispatch($webhook, WebhookEvent::QUALIFICATION_RECORD_DELETED->value, $qualification);
         });

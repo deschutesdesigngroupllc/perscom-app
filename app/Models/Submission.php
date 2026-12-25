@@ -30,6 +30,8 @@ use Stringable;
  * @property int $id
  * @property int $form_id
  * @property int|null $user_id
+ * @property string|null $discord_sender_id
+ * @property string|null $discord_sender_name
  * @property array<array-key, mixed>|null $data
  * @property string|null $read_at
  * @property Carbon|null $created_at
@@ -55,6 +57,8 @@ use Stringable;
  * @method static Builder<static>|Submission user(\App\Models\User $user)
  * @method static Builder<static>|Submission whereCreatedAt($value)
  * @method static Builder<static>|Submission whereData($value)
+ * @method static Builder<static>|Submission whereDiscordSenderId($value)
+ * @method static Builder<static>|Submission whereDiscordSenderName($value)
  * @method static Builder<static>|Submission whereFormId($value)
  * @method static Builder<static>|Submission whereId($value)
  * @method static Builder<static>|Submission whereReadAt($value)
@@ -67,6 +71,8 @@ use Stringable;
 #[Fillable([
     'id',
     'form_id',
+    'discord_sender_id',
+    'discord_sender_name',
     'read_at',
     'created_at',
     'updated_at',

@@ -39,7 +39,19 @@ class SubmissionsController extends Controller
      */
     public function sortableBy(): array
     {
-        return ['id', 'form_id', 'form.*', 'user_id', 'user.*', 'data', 'read_at', 'created_at', 'updated_at'];
+        return [
+            'id',
+            'form_id',
+            'form.*',
+            'user_id',
+            'user.*',
+            'discord_sender_id',
+            'discord_sender_name',
+            'data',
+            'read_at',
+            'created_at',
+            'updated_at',
+        ];
     }
 
     /**
@@ -47,7 +59,17 @@ class SubmissionsController extends Controller
      */
     public function searchableBy(): array
     {
-        return ['id', 'form_id', 'user_id', 'data', 'read_at', 'created_at', 'updated_at'];
+        return [
+            'id',
+            'form_id',
+            'user_id',
+            'discord_sender_id',
+            'discord_sender_name',
+            'data',
+            'read_at',
+            'created_at',
+            'updated_at',
+        ];
     }
 
     /**
@@ -55,6 +77,17 @@ class SubmissionsController extends Controller
      */
     public function filterableBy(): array
     {
-        return ['id', 'form_id', 'form.*', 'user_id', 'user.*', 'read_at', 'created_at', 'updated_at'];
+        return [
+            'id',
+            'form_id',
+            'form.*',
+            'user_id',
+            'user.*',
+            'discord_sender_id',
+            'discord_sender_name',
+            'read_at',
+            'created_at',
+            'updated_at',
+        ];
     }
 }

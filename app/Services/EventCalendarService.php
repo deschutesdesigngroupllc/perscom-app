@@ -135,6 +135,8 @@ class EventCalendarService
             return $record;
         });
 
+        DiscordEventService::queue($occurrence->event);
+
         $recipients = EventAttendanceService::registrationsFor($occurrence)
             ->filter(fn (EventRegistration $registration): bool => in_array($registration->status, static::NOTIFIED_RESPONSES, true))
             ->keys();
@@ -159,6 +161,8 @@ class EventCalendarService
             'cancelled_at' => null,
             'notes' => null,
         ])->save();
+
+        DiscordEventService::queue($occurrence->event);
 
         return $record;
     }

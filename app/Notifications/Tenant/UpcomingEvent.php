@@ -33,10 +33,15 @@ class UpcomingEvent extends Notification implements NotificationCanBeManaged, Sh
 {
     use Queueable;
 
-    public function __construct(public Event $event, protected NotificationInterval $interval, protected ?CarbonInterface $sendAt = null)
-    {
-        if (filled($this->sendAt)) {
-            $this->delay(now()->diff($sendAt));
+    public function __construct(
+        public Event $event,
+        protected NotificationInterval $interval,
+        protected ?CarbonInterface $sendAt = null,
+        protected ?CarbonInterface $starts = null,
+        protected ?CarbonInterface $ends = null,
+    ) {
+        if ($this->sendAt?->isFuture()) {
+            $this->delay($this->sendAt);
         }
     }
 
@@ -72,7 +77,12 @@ class UpcomingEvent extends Notification implements NotificationCanBeManaged, Sh
 
     public function toMail(User $notifiable): UpcomingEventMail
     {
-        return new UpcomingEventMail($this->event, $this->interval, $notifiable)->to($notifiable->email);
+        return new UpcomingEventMail(
+            $this->event,
+            $this->interval,
+            $notifiable,
+            $this->starts(),
+        )->to($notifiable->email);
     }
 
     public function toBroadcast(User $notifiable): BroadcastMessage
@@ -109,11 +119,11 @@ class UpcomingEvent extends Notification implements NotificationCanBeManaged, Sh
             ->url($this->event->resource_url)
             ->color('#8b5cf6')
             ->thumbnail($this->event->image?->image_url)
-            ->field('Starts', sprintf('<t:%d:F>', $this->event->starts->getTimestamp()))
-            ->field('Ends', $this->event->ends ? sprintf('<t:%d:F>', $this->event->ends->getTimestamp()) : null)
+            ->field('Starts', sprintf('<t:%d:F>', $this->starts()->getTimestamp()))
+            ->field('Ends', $this->ends() instanceof CarbonInterface ? sprintf('<t:%d:F>', $this->ends()->getTimestamp()) : null)
             ->field('Location', $this->event->location)
             ->field('Calendar', $this->event->calendar?->name)
-            ->timestamp($this->event->starts);
+            ->timestamp($this->starts());
 
         return DiscordMessage::create(body: '', embed: $embed->toArray());
     }
@@ -132,6 +142,22 @@ class UpcomingEvent extends Notification implements NotificationCanBeManaged, Sh
         return $channel;
     }
 
+    /**
+     * Get the start of the occurrence the reminder is about.
+     */
+    protected function starts(): CarbonInterface
+    {
+        return $this->starts ?? $this->event->starts;
+    }
+
+    /**
+     * Get the end of the occurrence the reminder is about.
+     */
+    protected function ends(): ?CarbonInterface
+    {
+        return $this->ends ?? $this->event->ends;
+    }
+
     protected function getMessage(User $user): string
     {
         $timezone = UserSettingsService::get(
@@ -140,7 +166,7 @@ class UpcomingEvent extends Notification implements NotificationCanBeManaged, Sh
             user: $user
         );
 
-        $start = $this->event->starts->setTimezone($timezone)->shiftTimezone('UTC');
+        $start = $this->starts()->copy()->setTimezone($timezone)->shiftTimezone('UTC');
 
         $date = $start->toFormattedDayDateString();
         $time = $start->format('g:i A');

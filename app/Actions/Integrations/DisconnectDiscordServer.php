@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App\Actions\Integrations;
 
 use App\Models\Tenant;
+use App\Services\DiscordEventService;
+use App\Services\DiscordFormService;
 use App\Services\DiscordService;
 use App\Settings\IntegrationSettings;
-use Illuminate\Support\Arr;
 
 class DisconnectDiscordServer
 {
@@ -25,14 +26,16 @@ class DisconnectDiscordServer
             $tenant->forceFill(['discord_guild_id' => null])->save();
         }
 
-        if (filled($guildId)) {
-            rescue(fn (): bool => DiscordService::leaveServer((string) $guildId), report: false);
-        }
-
         $settings->discord_settings = [
-            ...Arr::except($settings->discord_settings ?? [], ['discord_server', 'discord_server_name', 'discord_channel', 'managed_roles']),
+            ...DiscordFormService::withoutServerDetails($settings->discord_settings ?? []),
             'discord_enabled' => false,
         ];
         $settings->save();
+
+        DiscordEventService::forgetServer($guildId);
+
+        if (filled($guildId)) {
+            rescue(fn (): bool => DiscordService::leaveServer((string) $guildId), report: false);
+        }
     }
 }

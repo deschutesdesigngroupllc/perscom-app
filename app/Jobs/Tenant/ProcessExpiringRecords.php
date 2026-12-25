@@ -17,6 +17,7 @@ use App\Models\Scopes\QualificationRecordScope;
 use App\Models\TrainingRecordCredential;
 use App\Models\User;
 use App\Notifications\Tenant\CredentialExpiring;
+use App\Services\DiscordRoleSyncService;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Batchable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -52,6 +53,22 @@ class ProcessExpiringRecords implements RunsPerTenant, ShouldQueue
     {
         $this->processCredentials();
         $this->processQualifications();
+        $this->syncExpiredQualificationRoles();
+    }
+
+    /**
+     * Take back the Discord roles of recently expired qualifications.
+     */
+    protected function syncExpiredQualificationRoles(): void
+    {
+        QualificationRecord::query()
+            ->withoutGlobalScope(QualificationRecordScope::class)
+            ->whereBetween('expires_at', [now()->subDays(2), now()])
+            ->distinct()
+            ->pluck('user_id')
+            ->each(function (int $userId): void {
+                DiscordRoleSyncService::queue($userId);
+            });
     }
 
     protected function processCredentials(): void

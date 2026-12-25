@@ -6,7 +6,10 @@ namespace Tests\Feature\Tenant\Filament\App\Clusters\Integrations\Pages;
 
 use App\Filament\App\Clusters\Integrations\Pages\ConnectedServices;
 use App\Jobs\Tenant\SyncDiscordMember;
+use App\Models\Form;
+use App\Models\Status;
 use App\Models\User;
+use App\Services\DiscordFormService;
 use App\Settings\IntegrationSettings;
 use BezhanSalleh\FilamentShield\Support\Utils;
 use Illuminate\Support\Facades\Crypt;
@@ -47,7 +50,7 @@ class ConnectedServicesTest extends TenantTestCase
             ->assertOk()
             ->assertSee('5th SFG Discord')
             ->assertSee('5th SFG Slack')
-            ->assertSee('/profile · /roster · /events · /rsvp');
+            ->assertSee('/profile · /roster · /events · /rsvp · /form · /link');
     }
 
     public function test_discord_is_not_offered_without_a_bot_token(): void
@@ -100,6 +103,75 @@ class ConnectedServicesTest extends TenantTestCase
         $this->assertSame('C1', data_get($settings->slack_settings, 'slack_channel'));
 
         Queue::assertPushed(SyncDiscordMember::class, fn (SyncDiscordMember $job): bool => $job->userId === $linked->getKey());
+    }
+
+    public function test_forms_events_and_news_channels_are_saved(): void
+    {
+        $this->connect();
+        $form = Form::factory()->createQuietly(['is_public' => true]);
+        $status = Status::factory()->createQuietly();
+
+        Livewire::test(ConnectedServices::class)
+            ->fillForm([
+                'discord_settings.event_channel' => 'chan-1',
+                'discord_settings.sync_events' => true,
+                'discord_settings.forms' => [[
+                    'form_id' => $form->getKey(),
+                    'channel' => 'chan-1',
+                    'approved_status' => $status->getKey(),
+                    'declined_status' => null,
+                    'invite' => true,
+                ]],
+                'discord_settings.channel_routes' => [
+                    ['channel' => 'chan-1', 'types' => ['promotion'], 'unit_id' => null],
+                ],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $settings = resolve(IntegrationSettings::class);
+        $settings->refresh();
+
+        $this->assertSame('chan-1', data_get($settings->discord_settings, 'event_channel'));
+        $this->assertEquals($form->getKey(), data_get($settings->discord_settings, 'forms.0.form_id'));
+        $this->assertTrue(data_get($settings->discord_settings, 'forms.0.invite'));
+        $this->assertSame(['promotion'], data_get($settings->discord_settings, 'channel_routes.0.types'));
+        $this->assertTrue(
+            DiscordFormService::available(null)->contains(fn (Form $offered): bool => $offered->is($form)),
+        );
+    }
+
+    public function test_switching_discord_off_keeps_its_setup(): void
+    {
+        $this->connect();
+        $settings = resolve(IntegrationSettings::class);
+        $settings->discord_settings = [...$settings->discord_settings, 'event_channel' => 'chan-1'];
+        $settings->save();
+
+        Livewire::test(ConnectedServices::class)
+            ->fillForm(['discord_settings.discord_enabled' => false])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $settings->refresh();
+
+        $this->assertFalse(data_get($settings->discord_settings, 'discord_enabled'));
+        $this->assertSame('chan-1', data_get($settings->discord_settings, 'event_channel'));
+    }
+
+    public function test_one_status_cannot_mean_both_approved_and_declined(): void
+    {
+        $this->connect();
+        $status = Status::factory()->createQuietly();
+
+        Livewire::test(ConnectedServices::class)
+            ->fillForm(['discord_settings.forms' => [[
+                'form_id' => Form::factory()->createQuietly()->getKey(),
+                'approved_status' => $status->getKey(),
+                'declined_status' => $status->getKey(),
+            ]]])
+            ->call('save')
+            ->assertHasFormErrors();
     }
 
     protected function connect(): void

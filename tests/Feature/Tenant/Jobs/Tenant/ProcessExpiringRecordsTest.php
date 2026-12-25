@@ -6,6 +6,7 @@ namespace Tests\Feature\Tenant\Jobs\Tenant;
 
 use App\Events\Automations\ScheduledTriggerFired;
 use App\Jobs\Tenant\ProcessExpiringRecords;
+use App\Jobs\Tenant\SyncDiscordMember;
 use App\Models\Credential;
 use App\Models\Enums\AutomationTrigger;
 use App\Models\Qualification;
@@ -16,10 +17,14 @@ use App\Models\User;
 use App\Notifications\Tenant\CredentialExpiring;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Tenant\TenantTestCase;
+use Tests\Traits\ConfiguresDiscord;
 
 class ProcessExpiringRecordsTest extends TenantTestCase
 {
+    use ConfiguresDiscord;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -127,6 +132,24 @@ class ProcessExpiringRecordsTest extends TenantTestCase
         $this->runJob();
 
         Event::assertDispatched(ScheduledTriggerFired::class, fn (ScheduledTriggerFired $event): bool => $event->getTriggerType() === AutomationTrigger::QUALIFICATION_RECORD_EXPIRED->value);
+    }
+
+    public function test_an_expired_qualification_queues_a_discord_sync(): void
+    {
+        $this->connectDiscord(['sync_roles' => true]);
+        $expired = User::factory()->createQuietly(['discord_user_id' => 'discord-jane']);
+        $current = User::factory()->createQuietly(['discord_user_id' => 'discord-john']);
+        QualificationRecord::factory()->for($expired)->createQuietly(['expires_at' => now()->subHour()]);
+        QualificationRecord::factory()->for($current)->createQuietly(['expires_at' => now()->addYear()]);
+        Queue::fake();
+
+        $this->runJob();
+
+        Queue::assertPushedTimes(SyncDiscordMember::class, 1);
+        Queue::assertPushed(
+            SyncDiscordMember::class,
+            fn (SyncDiscordMember $job): bool => $job->userId === $expired->getKey(),
+        );
     }
 
     public function test_should_remind_thresholds(): void
