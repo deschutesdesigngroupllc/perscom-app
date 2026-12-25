@@ -24,8 +24,7 @@ class EvolutionCatalogsTable
     {
         return $table
             ->emptyStateIcon(Heroicon::OutlinedRectangleStack)
-            ->emptyStateHeading('No catalog entries yet')
-            ->emptyStateDescription('Catalog entries pre-fill an evolution when it is scheduled. Add one to start.')
+            ->emptyStateDescription('Catalog entries pre-fill an evolution when it is scheduled. Add your first catalog entry.')
             ->columns([
                 TextColumn::make('name')
                     ->sortable()

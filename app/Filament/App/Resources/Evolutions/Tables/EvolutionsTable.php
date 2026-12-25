@@ -30,8 +30,9 @@ class EvolutionsTable
     {
         return $table
             ->emptyStateIcon(Heroicon::OutlinedFlag)
-            ->emptyStateHeading('No evolutions yet')
-            ->emptyStateDescription('Schedule an evolution for a unit to put it on the calendar.')
+            ->emptyStateDescription(
+                'Evolutions put drills, exercises and callouts on a unit\'s calendar. Schedule your first evolution.',
+            )
             ->columns([
                 TextColumn::make('event.name')
                     ->label('Name')

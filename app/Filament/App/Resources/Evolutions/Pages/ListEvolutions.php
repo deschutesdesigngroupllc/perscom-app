@@ -21,7 +21,7 @@ class ListEvolutions extends ListRecords
     {
         return [
             CreateAction::make()
-                ->label('Schedule evolution'),
+                ->label('Schedule Evolution'),
         ];
     }
 }
