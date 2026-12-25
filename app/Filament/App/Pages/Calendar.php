@@ -283,7 +283,7 @@ class Calendar extends Page
         $timezone = UserSettingsService::timezone();
 
         return Action::make('quickCreate')
-            ->label('New Event')
+            ->label('New event')
             ->icon(Heroicon::OutlinedPlus)
             ->visible(fn (): bool => Auth::user()?->can('create', Event::class) ?? false)
             ->slideOver()
