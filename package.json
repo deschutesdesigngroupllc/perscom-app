@@ -25,7 +25,7 @@
     "@tailwindcss/forms": "^0.5.10",
     "@tailwindcss/typography": "0.5.4",
     "@tailwindcss/vite": "^4.3.0",
-    "@vercel/ncc": "^0.38.3",
+    "@vercel/ncc": "^0.45.1",
     "@vitejs/plugin-react": "^5.2.0",
     "autoprefixer": "^10.4.21",
     "axios": "^1.23.0",
